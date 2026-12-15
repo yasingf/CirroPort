@@ -62,18 +62,16 @@ export component ShareDialog inherits Card {
 }
 
 export component ReaderDialog inherits Card {
-    property <bool> video: Ui.modal == 8;
-    width: video ? 488px : 748px;
-    height: video ? 254px : 508px;
+    width: 748px; height: 508px;
     background: T.float-bg; border-radius: T.panel-radius;
     drop-shadow-color: #0b1b3030; drop-shadow-offset-y: 8px; drop-shadow-blur: 24px;
     TouchArea {}
     Icon { x: 24px; y: 22px; width: 21px; height: 21px; ink: T.accent;
-        source: root.video ? @image-url("../assets/icons/video.svg") : @image-url("../assets/icons/doc.svg"); }
+        source: @image-url("../assets/icons/doc.svg"); }
     Label { x: 53px; y: 18px; height: 28px; width: parent.width - 120px; text: Ui.current.name; font-weight: 650; font-size: 15px; }
     Note { x: 24px; y: 50px; height: 22px; width: parent.width - 48px; text: Ui.read-notice; }
     Pill { x: parent.width - self.width - 18px; y: 17px; has-icon: true; glyph: @image-url("../assets/icons/close.svg"); plain: true; action: "escape"; }
-    if !video: Card {
+    Card {
         x: 22px; y: 83px; width: parent.width - 44px; height: parent.height - 105px;
         ListView {
             x: 14px; y: 13px; width: parent.width - 28px; height: parent.height - 26px;
@@ -84,10 +82,4 @@ export component ReaderDialog inherits Card {
             }
         }
     }
-    if video && Ui.player-url != "": Rectangle {
-        CopyField { x: 24px; y: 89px; width: parent.width - 48px; button: "复制播放地址"; value: Ui.player-url; }
-        Note { x: 24px; y: 150px; height: 21px; text: "按需读取视频，仅本机可用。关闭窗口后停止传输。"; }
-    }
-    if video && Ui.player-url != "": Pill { x: 24px; y: parent.height - 54px; label: "切换播放器"; action: "players"; }
-    if video: Pill { x: parent.width - self.width - 24px; y: parent.height - 54px; label: Ui.player-url != "" ? "结束播放" : "关闭"; action: "escape"; primary: true; }
 }

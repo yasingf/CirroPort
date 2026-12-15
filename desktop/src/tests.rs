@@ -90,6 +90,26 @@ fn headless_window_routes_navigation_and_clears_the_list_on_sign_out() {
     ui.invoke_command("demo".into());
     slint::run_event_loop_until_quit().unwrap();
     assert_eq!(ui.get_count(), 2);
+    // A video can still be managed as a file, including with an explicit
+    // read command left over from a previous selection.
+    let video = window
+        .get_files()
+        .iter()
+        .position(|f| f.name.ends_with(".mkv"))
+        .unwrap();
+    ui.set_inspector(false);
+    ui.invoke_activate(video as i32);
+    assert!(ui.get_inspector());
+    assert_eq!(ui.get_current().kind, "video");
+    assert!(!ui.get_can_preview());
+    ui.invoke_command("read-file".into());
+    assert_eq!(ui.get_modal(), 0);
+    assert!(ui.get_read_notice().is_empty());
+    for (action, modal) in [("download", 5), ("share", 6)] {
+        ui.invoke_command(action.into());
+        assert_eq!(ui.get_modal(), modal);
+        ui.invoke_command("escape".into());
+    }
     let rows = window.get_files().row_count();
     let first = window.get_files().row_data(0).unwrap().name;
     ui.invoke_select(0, false, false, false);
@@ -245,20 +265,6 @@ fn headless_window_routes_navigation_and_clears_the_list_on_sign_out() {
     assert_eq!(ui.get_steps().row_data(4), Some(30));
     assert_eq!(ui.get_ignore_rules(), ".git, target, *.tmp");
     assert!(ui.get_remember());
-    ui.invoke_command("players".into());
-    assert_eq!(ui.get_modal(), 9);
-    assert_eq!(ui.get_player_options().row_count(), 1);
-    ui.invoke_choose_player(0);
-    assert_eq!(ui.get_modal(), 0);
-    assert_eq!(ui.get_player_name(), "自动选择");
-    ui.set_modal(8);
-    ui.set_player_url("http://127.0.0.1:0/test".into());
-    ui.invoke_command("players".into());
-    ui.invoke_command("escape".into());
-    assert_eq!(ui.get_modal(), 8);
-    assert!(!ui.get_player_url().is_empty());
-    ui.invoke_command("escape".into());
-    assert!(ui.get_player_url().is_empty());
     ui.invoke_step(0, 100);
     ui.invoke_step(1, -100);
     assert_eq!(ui.get_steps().row_data(0), Some(16));

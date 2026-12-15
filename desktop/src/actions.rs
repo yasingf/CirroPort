@@ -29,8 +29,6 @@ impl Controller {
         let c = self.clone();
         ui.on_job_action(move |idx| c.task_action(idx));
         let c = self.clone();
-        ui.on_choose_player(move |idx| c.choose_player(idx));
-        let c = self.clone();
         ui.on_choose_account(move |idx| {
             if idx >= 0 && (idx as usize) < c.accounts.borrow().len() {
                 c.active.set(idx as usize);
@@ -344,8 +342,10 @@ impl Controller {
             self.open(Some(row.locator.to_string()));
         } else {
             self.mark(index, false, false);
-            self.window.unwrap().global::<Ui>().set_inspector(true);
-            if row.kind == "text" || row.kind == "video" {
+            let window = self.window.unwrap();
+            let ui = window.global::<Ui>();
+            ui.set_inspector(true);
+            if ui.get_can_preview() {
                 self.preview_file();
             }
         }
@@ -369,8 +369,6 @@ impl Controller {
         if key == "escape" {
             if ui.get_overlay() != 0 {
                 ui.set_overlay(0);
-            } else if ui.get_modal() == 9 && !ui.get_player_url().is_empty() {
-                ui.set_modal(8);
             } else if ui.get_modal() != 0 {
                 self.reader.stop(&window);
                 ui.set_modal(0);
@@ -407,7 +405,6 @@ impl Controller {
                 let idx = self.rows.iter().position(|r| r.selected).unwrap_or(0);
                 self.activate(idx);
             }
-            "players" => players::show(&window),
             "read-file" => self.preview_file(),
             "preview-more" => self.load_preview(),
             "more" if ui.get_file_page() => window.invoke_load_more(),

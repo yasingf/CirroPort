@@ -20,7 +20,7 @@ slint-build = "=1.19.1"
 cirroport-core.workspace = true
 cirroport-baidu.workspace = true
 cirroport-engine = { path = "../backend" }
-tokio = { workspace = true, features = ["fs","net","io-util"] }
+tokio = { workspace = true, features = ["fs","io-util"] }
 slint = { version = "=1.19.1", default-features = false, features = ["std", "backend-winit", "renderer-software", "compat-1-2", "unstable-winit-030"] }
 raw-window-handle = "0.6"
 serde = { version = "1", features = ["derive"] }
@@ -30,12 +30,10 @@ image = { version = "0.24", default-features = false, features = ["png"] }
 base64 = "0.21"
 rfd = "0.15"
 rand = "0.8"
-httparse = "1"
 encoding_rs = "0.8"
 zeroize = "1"
 
 [target.'cfg(windows)'.dependencies]
-winreg = "0.50"
 windows = { version = "0.62.2", default-features = false, features = ["std", "System", "UI_Composition_Desktop", "Win32_System_WinRT_Composition"] }
 windows-numerics = "0.3"
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_UI_HiDpi", "Win32_UI_Controls", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_System_LibraryLoader"] }

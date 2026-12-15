@@ -333,7 +333,9 @@ pub fn describe(entry: &Entry, demo: bool, local: bool) -> FileRow {
         ItemKind::File { bytes } => {
             row.size = size(*bytes).into();
             match suffix.as_str() {
-                ext if player::mime(ext).is_some() => ("video", "视频"),
+                "mp4" | "m4v" | "mkv" | "webm" | "avi" | "mov" | "wmv" | "flv" | "ts" => {
+                    ("video", "视频")
+                }
                 ext if reader::is_text(ext) => ("text", "文本"),
                 "zip" | "7z" | "gz" | "rar" | "tar" | "zst" => ("zip", "压缩文件"),
                 _ => ("doc", "文件"),

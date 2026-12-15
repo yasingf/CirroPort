@@ -4,8 +4,6 @@ mod actions;
 mod download;
 mod drives;
 mod platform;
-mod player;
-mod players;
 mod preferences;
 mod preview;
 mod reader;

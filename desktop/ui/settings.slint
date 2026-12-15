@@ -75,9 +75,9 @@ export component Settings inherits Rectangle {
     Rectangle { x: 204px; width: 1px; background: T.line; }
     ScrollView {
         x: 222px; width: root.width - 239px; content-width: self.visible-width;
-        horizontal-scrollbar-policy: always-off; content-height: Ui.settings == 0 && !T.mac ? 536px : Ui.settings == 1 ? max(488px, 239px + 64px*Ui.accounts.length) : 488px;
+        horizontal-scrollbar-policy: always-off; content-height: Ui.settings == 1 ? max(488px, 239px + 64px*Ui.accounts.length) : 488px;
         if Ui.settings == 0: Rectangle {
-            width: root.width - 245px; height: 520px; y: 6px;
+            width: root.width - 245px; height: 470px; y: 6px;
             GroupTitle { y: 0; text: "外观与材质"; }
             Card { y: 34px; height: T.mac ? 120px : 180px;
                 Setting { y: 0; label: "外观模式";
@@ -94,14 +94,10 @@ export component Settings inherits Rectangle {
                 }
             }
             GroupTitle { y: T.mac ? 174px : 234px; text: "通用与偏好"; }
-            Card { y: T.mac ? 207px : 267px; height: 240px;
+            Card { y: T.mac ? 207px : 267px; height: 180px;
                 SwitchRow { y: 0px; label: T.mac ? "关闭窗口时保留菜单栏图标" : "关闭窗口时最小化到系统托盘"; idx: 0; }
                 SwitchRow { y: 60px; label: "记忆上次浏览的网盘目录"; idx: 1; }
-                SwitchRow { y: 120px; label: "高亮失效分享并隐藏无效操作"; idx: 2; }
-                Setting { y: 180px; label: "视频播放器"; last: true;
-                    Label { x: 114px; width: change-player.x - self.x - 12px; height: 100%; horizontal-alignment: right; text: Ui.player-name; color: T.secondary; }
-                    change-player := Pill { x: parent.width - self.width - parent.inset; label: "更改"; action: "players"; }
-                }
+                SwitchRow { y: 120px; label: "高亮失效分享并隐藏无效操作"; idx: 2; last: true; }
             }
         }
         if Ui.settings == 1: Rectangle {

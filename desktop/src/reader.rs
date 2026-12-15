@@ -39,12 +39,7 @@ pub fn is_text(ext: &str) -> bool {
     )
 }
 
-enum Loaded {
-    Text(String, String),
-    Video(player::Session),
-}
-
-fn decode(bytes: &[u8], truncated: bool) -> Result<Loaded, &'static str> {
+fn decode(bytes: &[u8], truncated: bool) -> Result<(String, String), &'static str> {
     use encoding_rs::{Encoding, GBK, UTF_8};
     let (enc, skip) = Encoding::for_bom(bytes).unwrap_or((UTF_8, 0));
     let bytes = &bytes[skip..];
@@ -88,7 +83,7 @@ fn decode(bytes: &[u8], truncated: bool) -> Result<Loaded, &'static str> {
     } else {
         "纯文本"
     };
-    Ok(Loaded::Text(value, format!("{encoding}  ·  {note}")))
+    Ok((value, format!("{encoding}  ·  {note}")))
 }
 
 #[derive(Default)]
@@ -105,7 +100,6 @@ impl Reader {
         let ui = w.global::<Ui>();
         ui.set_read_lines(Default::default());
         ui.set_read_notice("".into());
-        ui.set_player_url("".into());
     }
 }
 
@@ -113,50 +107,21 @@ impl Controller {
     pub(super) fn preview_file(self: &Rc<Self>) {
         let w = self.window.unwrap();
         let ui = w.global::<Ui>();
-        let row = ui.get_current();
-        let video = row.kind == "video";
-        if ui.get_count() != 1
-            || row.is_folder
-            || (!video && row.kind != "text")
-            || ui.get_modal() != 0
-        {
+        if !ui.get_can_preview() || ui.get_locked() || ui.get_modal() != 0 {
             return;
         }
+        let row = ui.get_current();
         let local = ui.get_page() == 3;
         let demo = ui.get_demo();
-        if video && (local || demo) {
-            self.notify(if demo {
-                "示例视频没有可播放的内容"
-            } else {
-                "请在所在目录打开本地视频"
-            });
-            return;
-        }
-        if !demo && !local && ui.get_page() != 0 {
-            return;
-        }
         self.reader.stop(&w);
-        ui.set_modal(if video { 8 } else { 7 });
-        ui.set_read_notice(
-            if video {
-                "正在连接视频…"
-            } else {
-                "正在读取文本…"
-            }
-            .into(),
-        );
+        ui.set_modal(7);
+        ui.set_read_notice("正在读取文本…".into());
         let size = row.bytes.parse::<u64>().unwrap_or(0);
         let path = if local {
             row.id.to_string()
         } else {
             self.cloud_path(&row.name)
         };
-        let ext = row
-            .name
-            .rsplit('.')
-            .next()
-            .unwrap_or_default()
-            .to_ascii_lowercase();
         let drive = self.active_drive();
         let id = self.reader.id.get();
         let work = self.io.spawn(async move {
@@ -187,17 +152,9 @@ impl Controller {
                         .preview(&path, size)
                         .await
                         .ok_or("无法获取预览地址，请刷新列表后重试")?;
-                    if video {
-                        return player::Session::open(file, size, &ext)
-                            .await
-                            .map(Loaded::Video)
-                            .ok_or("无法读取此视频，可尝试下载后播放");
-                    }
                     file.copy_range(0, len - 1, &mut bytes)
                         .await
                         .map_err(|_| "无法读取文本，请刷新列表后重试")?;
-                } else if video {
-                    return Err("视频文件为空");
                 }
                 decode(&bytes, size > TEXT_LIMIT)
             };
@@ -216,12 +173,12 @@ impl Controller {
             c.reader.job.take();
             let Some(w) = c.window.upgrade() else { return };
             let ui = w.global::<Ui>();
-            if ui.get_locked() || !matches!(ui.get_modal(), 7 | 8) {
+            if ui.get_locked() || ui.get_modal() != 7 {
                 return;
             }
             match result {
                 Err(message) => ui.set_read_notice(message.into()),
-                Ok(Loaded::Text(body, note)) => {
+                Ok((body, note)) => {
                     let mut lines = Vec::new();
                     for line in body.lines().take(MAX_LINES) {
                         // Bound shaping work for single-line logs and compressed JSON.
@@ -236,22 +193,6 @@ impl Controller {
                     }
                     ui.set_read_lines(Rc::new(VecModel::from(lines)).into());
                     ui.set_read_notice(note.into());
-                }
-                Ok(Loaded::Video(session)) => {
-                    let url = session.url();
-                    ui.set_player_url(url.as_str().into());
-                    let task = c.io.spawn(session.serve());
-                    c.reader.job.replace(Some(task.abort_handle()));
-                    players::play(&w);
-                    if task.await.is_ok() {
-                        if let Some(c) = weak.upgrade().filter(|c| c.reader.id.get() == id) {
-                            if let Some(w) = c.window.upgrade() {
-                                c.reader.stop(&w);
-                                w.global::<Ui>()
-                                    .set_read_notice("播放地址已过期，请重新打开视频".into());
-                            }
-                        }
-                    }
                 }
             }
         })
@@ -271,7 +212,7 @@ mod tests {
             (&b"\xd6\xd0\xce\xc4"[..], false, "中文"),
             (&b""[..], false, ""),
         ] {
-            let Ok(Loaded::Text(s, _)) = decode(raw, cut) else {
+            let Ok((s, _)) = decode(raw, cut) else {
                 panic!()
             };
             assert_eq!(s, expected);

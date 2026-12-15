@@ -180,9 +180,6 @@ pub fn capture(w: &Shell, dir: String) {
                     ui.set_quota("获取失败".into());
                     ui.set_capacity(0.);
                 }
-                if idx == 15 {
-                    ui.invoke_command("players".into());
-                }
                 if matches!(idx, 8 | 11 | 12 | 13 | 16) {
                     let temp = w.as_weak();
                     slint::Timer::single_shot(std::time::Duration::from_millis(220), move || {
@@ -192,10 +189,7 @@ pub fn capture(w: &Shell, dir: String) {
                             return;
                         }
                         if idx == 16 {
-                            ui.invoke_select(1, false, false, false);
-                            ui.set_player_url("http://127.0.0.1:0/example/video.mkv".into());
-                            ui.set_read_notice("已请求播放器打开视频".into());
-                            ui.set_modal(8);
+                            ui.invoke_activate(1);
                         } else if idx == 8 {
                             ui.invoke_select(0, false, false, false);
                         } else if idx == 12 {

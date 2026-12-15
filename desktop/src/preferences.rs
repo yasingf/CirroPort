@@ -17,7 +17,6 @@ struct Preferences {
     retention_days: i32,
     ignore_rules: String,
     path: String,
-    player: String,
 }
 impl Default for Preferences {
     fn default() -> Self {
@@ -32,7 +31,6 @@ impl Default for Preferences {
             steps: [4, 16, 3, 3],
             retention_days: 30,
             ignore_rules: ".git, target, *.tmp".into(),
-            player: String::new(),
             path: drives::home()
                 .join("Downloads")
                 .to_string_lossy()
@@ -60,7 +58,6 @@ fn apply(w: &Shell, p: Preferences) {
     t.set_appearance(p.appearance.clamp(0, 2));
     t.set_material(p.material.clamp(0, 1));
     t.set_palette_index(p.palette.clamp(0, 3));
-    players::set(w, &p.player);
     ui.set_path(p.path.into());
     ui.set_conflict(p.conflict.clamp(0, 2));
     ui.set_interval(p.interval.clamp(0, 3));
@@ -117,7 +114,6 @@ pub fn save(w: &Shell) -> std::io::Result<()> {
         conflict: ui.get_conflict(),
         interval: ui.get_interval(),
         path: ui.get_path().to_string(),
-        player: ui.get_player_path().to_string(),
         switches: std::array::from_fn(|i| ui.get_switches().row_data(i).unwrap_or(false)),
         steps: std::array::from_fn(|i| ui.get_steps().row_data(i).unwrap_or(1)),
         retention_days: clamp(4, ui.get_steps().row_data(4).unwrap_or(30)),
@@ -128,16 +124,6 @@ pub fn save(w: &Shell) -> std::io::Result<()> {
     Ok(())
 }
 
-/// A choice in the playback dialog must not commit unrelated settings edits.
-pub fn save_player(player: String) -> std::io::Result<()> {
-    let mut prefs: Preferences = match fs::read(file()) {
-        Ok(data) => serde_json::from_slice(&data)?,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Default::default(),
-        Err(e) => return Err(e),
-    };
-    prefs.player = player;
-    write(&prefs)
-}
 fn write(prefs: &Preferences) -> std::io::Result<()> {
     let dest = file();
     fs::create_dir_all(dest.parent().unwrap())?;
@@ -149,6 +135,19 @@ fn write(prefs: &Preferences) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn legacy_playback_preference_is_ignored_on_upgrade() {
+        let prefs: Preferences = serde_json::from_str(
+            r#"{"path":"D:/Downloads","player":"E:/Apps/legacy.exe","palette":3,"steps":[3,8,2,1]}"#
+        ).unwrap();
+        assert_eq!(prefs.palette, 3);
+        assert_eq!(prefs.path, "D:/Downloads");
+        assert_eq!(prefs.steps, [3, 8, 2, 1]);
+        assert!(serde_json::to_value(&prefs)
+            .unwrap()
+            .get("player")
+            .is_none());
+    }
     #[test]
     fn old_preferences_and_backup_rules_round_trip() {
         let mut prefs: Preferences =
