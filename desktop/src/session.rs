@@ -1,6 +1,8 @@
 use super::*;
 use base64::{engine::general_purpose::STANDARD, Engine};
-use cirroport_baidu::{BaiduDrive, CookieLoginAuth, QRCodeAuth, QRCodeStatus, UserAuth};
+use cirroport_baidu::{
+    BaiduDrive, CookieLoginAuth, QRCodeAuth, QRCodeStatus, QuotaError, UserAuth,
+};
 use cirroport_engine::access::{PasswordManager, TOTPManager};
 use std::time::{Duration, Instant};
 
@@ -9,8 +11,9 @@ pub(super) struct Account {
     pub name: String,
     space: Option<(u64, u64)>,
     quota_job: Option<AbortHandle>,
-    quota_failed: bool,
+    quota_error: Option<QuotaError>,
     pub drive: Arc<BaiduDrive>,
+    pub shares: Vec<share::CreatedShare>,
     pub submission: Option<AbortHandle>,
 }
 
@@ -33,8 +36,9 @@ impl Account {
             space,
             quota_job: None,
             submission: None,
-            quota_failed: false,
+            quota_error: None,
             drive,
+            shares: Vec::new(),
         })
     }
 }
@@ -61,18 +65,17 @@ impl Controller {
         let accounts = self.accounts.borrow();
         let account = accounts.get(self.active.get());
         let space = account.and_then(|a| a.space);
-        let failed = account.is_some_and(|a| a.quota_failed);
+        let error = account.and_then(|a| a.quota_error);
         let loading = account.is_some_and(|a| a.quota_job.is_some());
         ui.set_quota_loading(loading);
-        ui.set_quota_failed(failed);
+        ui.set_quota_failed(error.is_some());
         ui.set_capacity(space.map_or(0., |(used, total)| (used as f32 / total as f32).min(1.)));
         ui.set_quota(match space {
             Some((used, total)) => {
                 format!("{} / {}", drives::size(used), drives::size(total)).into()
             }
             None if account.is_none() => "未登录".into(),
-            None if failed => "获取失败".into(),
-            None => "获取中…".into(),
+            None => error.map_or_else(|| "获取中…".into(), |e| e.to_string().into()),
         });
     }
 
@@ -84,34 +87,43 @@ impl Controller {
         let Some(a) = accounts.get_mut(self.active.get()) else {
             return;
         };
-        if a.quota_job.is_some() || (!force && (a.space.is_some() || a.quota_failed)) {
+        if a.quota_job.is_some() || (!force && (a.space.is_some() || a.quota_error.is_some())) {
             return;
         }
         let drive = a.drive.clone();
         let source = drive.clone();
         let task = self.io.spawn(async move {
-            tokio::time::timeout(Duration::from_secs(18), source.quota())
+            tokio::time::timeout(Duration::from_secs(22), source.quota())
                 .await
-                .ok()?
-                .ok()
+                .unwrap_or(Err(QuotaError::Timeout))
         });
         a.quota_job = Some(task.abort_handle());
-        a.quota_failed = false;
+        a.quota_error = None;
         drop(accounts);
         self.show_quota();
         let weak = Rc::downgrade(self);
         slint::spawn_local(async move {
-            let result = task.await.ok().flatten();
+            let result = task.await.unwrap_or(Err(QuotaError::Network));
             let Some(c) = weak.upgrade() else { return };
             let mut accounts = c.accounts.borrow_mut();
             let Some(a) = accounts.iter_mut().find(|a| Arc::ptr_eq(&a.drive, &drive)) else {
                 return;
             };
             a.quota_job = None;
-            a.quota_failed = result.is_none();
-            a.space = result.or(a.space);
+            a.quota_error = result.err();
+            if let Ok(space) = result {
+                a.space = Some(space);
+            }
+            let active = accounts
+                .get(c.active.get())
+                .is_some_and(|a| Arc::ptr_eq(&a.drive, &drive));
             drop(accounts);
             c.show_quota();
+            if force && active {
+                if let Err(error) = result {
+                    c.notify(&format!("容量查询失败 · {error}"));
+                }
+            }
         })
         .unwrap();
     }

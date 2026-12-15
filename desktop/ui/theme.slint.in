@@ -9,6 +9,7 @@ export global CirroTheme {
     in-out property <bool> reduce-motion;
     in-out property <bool> native-glass;
     out property <bool> dark: appearance == 1 || (appearance == 2 && Palette.color-scheme == ColorScheme.dark);
+    out property <image> app-icon: @image-url("mark.png");
     // GENERATED_COLORS
     out property <color> surface: dark ? #19292f : #edf3f5;
     out property <color> card: dark ? #34474ec7 : #ffffffba;

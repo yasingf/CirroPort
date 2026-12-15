@@ -77,7 +77,7 @@ impl Controller {
     pub(super) fn navigate(self: &Rc<Self>, id: i32) {
         let w = self.window.unwrap();
         let ui = w.global::<Ui>();
-        if ui.get_locked() || !(0..=10).contains(&id) {
+        if ui.get_locked() || ui.get_share_busy() || !(0..=10).contains(&id) {
             return;
         }
         let page = if id >= 8 {
@@ -89,6 +89,10 @@ impl Controller {
         } else {
             id
         };
+        self.reader.stop(&w);
+        ui.set_share_code("".into());
+        ui.set_share_link("".into());
+        ui.set_share_title("".into());
         ui.set_page(page);
         ui.set_overlay(0);
         ui.set_modal(0);
@@ -338,6 +342,9 @@ impl Controller {
         } else {
             self.mark(index, false, false);
             self.window.unwrap().global::<Ui>().set_inspector(true);
+            if row.kind == "text" || row.kind == "video" {
+                self.preview_file();
+            }
         }
     }
     fn ancestor(self: &Rc<Self>, idx: usize) {
@@ -353,11 +360,18 @@ impl Controller {
         if ui.get_locked() && key != "unlock" {
             return;
         }
+        if ui.get_share_busy() {
+            return;
+        }
         if key == "escape" {
             if ui.get_overlay() != 0 {
                 ui.set_overlay(0);
             } else if ui.get_modal() != 0 {
+                self.reader.stop(&window);
                 ui.set_modal(0);
+                ui.set_share_title("".into());
+                ui.set_share_link("".into());
+                ui.set_share_code("".into());
                 ui.set_field("".into());
             } else if ui.get_login() {
                 self.end_login();
@@ -388,6 +402,7 @@ impl Controller {
                 let idx = self.rows.iter().position(|r| r.selected).unwrap_or(0);
                 self.activate(idx);
             }
+            "read-file" => self.preview_file(),
             "preview-more" => self.load_preview(),
             "more" if ui.get_file_page() => window.invoke_load_more(),
             "retry-list" if ui.get_more() => window.invoke_load_more(),
@@ -502,13 +517,14 @@ impl Controller {
                     }
                 }
             }
+            "share" | "random-code" | "create-link" => self.share(key),
             "flyout" => ui.set_overlay(3),
             "login" | "cookie" | "qr" | "refresh-qr" | "auth-lock" | "unlock" | "lock"
             | "setup-lock" | "confirm-lock" | "logout" => self.auth_action(key),
             "about" => ui.set_overlay(5),
             "pause" | "clear-jobs" | "queue" | "scan" | "run-backup" | "new" | "new-download"
-            | "upload" | "encrypt" | "download" | "copy" | "share" | "offline" | "confirm"
-            | "delete" | "new-share" => self.transfer_action(key),
+            | "upload" | "encrypt" | "download" | "copy" | "offline" | "confirm" | "delete"
+            | "new-share" | "start-share" => self.transfer_action(key),
             "toggle-backup" => ui.set_backup_enabled(!ui.get_backup_enabled()),
             "update" => self.notify("当前为开发版，请通过仓库查看更新"),
             _ => self.notify("此操作尚未接入"),

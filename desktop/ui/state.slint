@@ -28,6 +28,17 @@ export global Ui {
     in-out property <bool> maximized;
     callback sort(int);
     in-out property <int> modal;
+    in-out property <[string]> read-lines;
+    in-out property <string> read-notice;
+    in-out property <string> player-url;
+    out property <bool> can-preview: count == 1 && !current.is-folder && (current.kind == "text" || (page == 0 && current.kind == "video"));
+    out property <string> preview-label: current.kind == "video" ? "播放视频" : "预览文本";
+    in-out property <int> share-period;
+    in-out property <string> share-title;
+    in-out property <string> share-link;
+    in-out property <string> share-code;
+    in-out property <string> share-note;
+    in-out property <bool> share-busy;
     in-out property <string> modal-title;
     in-out property <string> field;
     in-out property <int> settings;

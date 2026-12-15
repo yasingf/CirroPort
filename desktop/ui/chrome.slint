@@ -85,9 +85,9 @@ export component Sidebar inherits Rectangle {
         Note { x: 0px; y: 12px; height: 20px; text: "云端容量"; }
         Note { x: 56px; y: 12px; height: 20px; width: parent.width - 56px;
             horizontal-alignment: right; color: Ui.quota-failed ? T.accent : Ui.quota-loading ? T.secondary : T.ink;
-            text: Ui.quota-failed ? "点击重试" : Ui.quota;
+            text: Ui.quota-failed ? Ui.quota + " · 重试" : Ui.quota;
         }
-        if Ui.quota-failed: TouchArea { x: parent.width - 64px; y: 9px; width: 64px; height: 26px; mouse-cursor: pointer; clicked => { Ui.command("refresh-quota"); } }
+        if Ui.quota-failed: TouchArea { x: 56px; y: 9px; width: parent.width - 56px; height: 26px; mouse-cursor: pointer; clicked => { Ui.command("refresh-quota"); } }
         Meter { y: 34px; amount: Ui.capacity; }
         Rectangle { x: 0; y: 57px; width: 7px; height: 7px; border-radius: 999px; background: T.primary; }
         Note { x: 14px; y: 50px; height: 21px; text: Ui.demo ? "示例 · " + ["直连","跟随系统","SOCKS5"][Ui.network] : "系统网络"; }
@@ -131,7 +131,7 @@ export component TitleBar inherits Rectangle {
     }
     property <length> caption-buttons-x: root.width - 126px;
     TouchArea { pointer-event(e) => { if e.kind == PointerEventKind.down && e.button == PointerEventButton.left { Ui.window-action("drag"); } } double-clicked => { Ui.window-action("max"); } }
-    Image { x: 16px; width: 25px; height: 25px; source: @image-url("../assets/cirroport.png"); }
+    Image { x: 16px; width: 25px; height: 25px; source: T.app-icon; }
     Label { x: 49px; text: "CirroPort"; font-weight: 700; font-size: 14px; }
     if Ui.demo: Note { text: "示例"; x: 123px; color: T.accent; }
     search := Search { x: min((parent.width - self.width)/2, parent.width - self.width - 394px); width: min(380px,parent.width - 580px); visible: !Ui.login && Ui.page < 6; }
@@ -167,9 +167,9 @@ export component ToolBar inherits Rectangle {
         if Ui.page < 3 && !T.mac: Pill { has-icon: true; glyph: @image-url("../assets/icons/more.svg"); clicked => { Ui.overlay = 2; } }
         if Ui.file-page: Pill { active: Ui.inspector; label: T.mac ? "" : "详情"; has-icon: true; glyph: @image-url("../assets/icons/panel.svg"); clicked => { Ui.inspector = !Ui.inspector; } }
         if Ui.page == 4: Pill { label: "新建下载"; primary: true; action: "new-download"; }
-        if Ui.page == 5: Pill { label: "上传文件"; primary: true; action: "upload"; }
-        if Ui.page == 5: Pill { label: "新建离线任务"; action: "offline"; }
-        if Ui.page == 4 || Ui.page == 5: Pill { label: Ui.paused ? "全部继续" : "全部暂停"; action: "pause"; }
+        if Ui.page == 5 && Ui.queue == 0: Pill { label: "上传文件"; primary: true; action: "upload"; }
+        if Ui.page == 5 && Ui.queue == 1: Pill { label: "新建离线任务"; action: "offline"; }
+        if Ui.page == 4 || (Ui.page == 5 && Ui.queue < 2): Pill { label: Ui.paused ? "全部继续" : "全部暂停"; action: "pause"; }
         if Ui.page == 4: Pill { label: "清除已完成"; action: "clear-jobs"; }
         if Ui.page == 6: Pill { label: "新建同步任务"; primary: true; action: "backup"; }
         if Ui.page == 6: Pill { label: "立即扫描"; action: "scan"; }

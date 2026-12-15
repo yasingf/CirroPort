@@ -128,6 +128,14 @@ fn headless_window_routes_navigation_and_clears_the_list_on_sign_out() {
     ui.invoke_preview_open(0);
     assert_eq!(ui.get_current().name, "README.txt");
     assert!(ui.get_has_parent());
+    assert!(ui.get_can_preview());
+    ui.invoke_command("read-file".into());
+    assert_eq!(ui.get_modal(), 7);
+    slint::run_event_loop_until_quit().unwrap();
+    assert_eq!(ui.get_read_lines().row_data(0).unwrap(), "CirroPort");
+    ui.invoke_command("escape".into());
+    assert_eq!(ui.get_modal(), 0);
+    assert_eq!(ui.get_read_lines().row_count(), 0);
     assert_eq!(ui.get_preview_rows().row_count(), 0);
     ui.invoke_command("up".into());
     slint::run_event_loop_until_quit().unwrap();
@@ -142,13 +150,35 @@ fn headless_window_routes_navigation_and_clears_the_list_on_sign_out() {
     // Local files never open a download. Neither cancel nor a one-off
     // destination/strategy may mutate the user's saved preferences.
     ui.invoke_select(0, false, false, false);
+    ui.invoke_command("share".into());
+    assert_eq!(ui.get_modal(), 0);
     ui.invoke_command("download".into());
     assert_eq!(ui.get_modal(), 0);
     ui.invoke_navigate(0);
     slint::run_event_loop_until_quit().unwrap();
+    let queued = controller
+        .tasks
+        .borrow()
+        .iter()
+        .filter(|t| t.queue == 0)
+        .count();
     let jobs = ui.get_jobs().row_count();
     let default_path = ui.get_path();
     ui.invoke_select(0, false, false, false);
+    ui.invoke_command("share".into());
+    assert_eq!(ui.get_modal(), 6);
+    assert_eq!(ui.get_share_period(), 1);
+    assert_eq!(ui.get_share_code().len(), 4);
+    ui.set_share_code("abc?".into());
+    ui.invoke_command("create-link".into());
+    assert!(ui.get_share_note().contains("4 位"));
+    ui.invoke_command("random-code".into());
+    ui.invoke_command("create-link".into());
+    assert!(ui.get_share_link().is_empty());
+    assert!(!ui.get_share_busy());
+    assert_eq!(ui.get_jobs().row_count(), jobs);
+    ui.invoke_command("escape".into());
+    assert!(ui.get_share_code().is_empty());
     ui.invoke_command("download".into());
     assert_eq!(ui.get_modal(), 5);
     assert_eq!(ui.get_destination(), default_path);
@@ -166,7 +196,7 @@ fn headless_window_routes_navigation_and_clears_the_list_on_sign_out() {
     assert_eq!(ui.get_jobs().row_count(), jobs);
     ui.invoke_command("confirm".into());
     assert_eq!(ui.get_page(), 4);
-    assert_eq!(ui.get_jobs().row_count(), jobs + 2);
+    assert_eq!(ui.get_jobs().row_count(), queued + 2);
     ui.invoke_navigate(4);
     assert_eq!(window.get_files().row_count(), 0);
     let download = ui.get_jobs().row_data(0).unwrap().name;

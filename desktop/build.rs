@@ -10,6 +10,22 @@ fn main() {
         println!("cargo:rerun-if-changed={asset}");
     }
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
+    // Reuse the approved ICO's largest PNG at runtime. The largest in-app use
+    // is 78 logical pixels, so this retains a sharp image even at 3x DPI.
+    let ico = include_bytes!("assets/cirroport.ico");
+    let count = u16::from_le_bytes([ico[4], ico[5]]) as usize;
+    let entry = ico[6..]
+        .as_chunks::<16>()
+        .0
+        .iter()
+        .take(count)
+        .find(|e| e[0] == 0 && e[1] == 0)
+        .expect("256px icon");
+    let len = u32::from_le_bytes(entry[8..12].try_into().unwrap()) as usize;
+    let start = u32::from_le_bytes(entry[12..16].try_into().unwrap()) as usize;
+    let mark = &ico[start..start + len];
+    assert!(mark.starts_with(b"\x89PNG"));
+    fs::write(out.join("mark.png"), mark).unwrap();
     let theme = out.join("theme.slint");
     fs::write(&theme, theme_source()).unwrap();
     let config = slint_build::CompilerConfiguration::new()

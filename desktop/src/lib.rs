@@ -4,9 +4,12 @@ mod actions;
 mod download;
 mod drives;
 mod platform;
+mod player;
 mod preferences;
 mod preview;
+mod reader;
 mod session;
+mod share;
 mod transfer;
 
 use std::cell::{Cell, RefCell};
@@ -63,6 +66,7 @@ pub fn run(drive: Option<Arc<dyn Drive>>) -> Result<(), Box<dyn std::error::Erro
         platform::capture(&window, dir);
     }
     let result = window.run();
+    controller.reader.stop(&window);
     controller.cancel();
     runtime.shutdown_background();
     Ok(result?)
@@ -72,6 +76,8 @@ struct Controller {
     window: slint::Weak<Shell>,
     browser: RefCell<Browser>,
     rows: Rc<VecModel<FileRow>>,
+    jobs: Rc<VecModel<Job>>,
+    reader: reader::Reader,
     preview: RefCell<Browser>,
     preview_parent: RefCell<Option<String>>,
     preview_job: RefCell<Option<AbortHandle>>,
@@ -98,10 +104,12 @@ impl Controller {
         let controller = Rc::new(Self {
             window: window.as_weak(),
             browser: RefCell::new(Browser::default()),
+            reader: Default::default(),
             preview: Default::default(),
             preview_parent: Default::default(),
             preview_job: Default::default(),
             rows: Rc::new(VecModel::default()),
+            jobs: Rc::new(VecModel::default()),
             io,
             running: RefCell::default(),
             selected: Default::default(),
@@ -120,6 +128,9 @@ impl Controller {
             initial_selection: Default::default(),
         });
         window.set_files(controller.rows.clone().into());
+        window
+            .global::<Ui>()
+            .set_jobs(controller.jobs.clone().into());
 
         let root = controller.clone();
         window.on_open_root(move || root.open(None));

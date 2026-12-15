@@ -3,8 +3,33 @@ use cirroport_baidu::{BaiduDrive, DownloadOptions};
 use cirroport_engine::downloader::{DownloadConflictStrategy, DownloadTask, TaskStatus};
 use transfer::Task;
 
+// The full engine task includes scheduling, errors and progress history.
+struct Progress {
+    id: String,
+    created_at: i64,
+    local_path: PathBuf,
+    status: TaskStatus,
+    total_size: u64,
+    downloaded_size: u64,
+    speed: u64,
+}
+
+impl Progress {
+    fn read(t: &DownloadTask) -> Self {
+        Self {
+            id: t.id.clone(),
+            created_at: t.created_at,
+            local_path: t.local_path.clone(),
+            status: t.status.clone(),
+            total_size: t.total_size,
+            downloaded_size: t.downloaded_size,
+            speed: t.speed,
+        }
+    }
+}
+
 impl Task {
-    fn from_download(t: DownloadTask) -> Self {
+    fn from_download(t: Progress) -> Self {
         let (state, action, detail) = match t.status {
             TaskStatus::Pending => ("waiting", "暂停", "等待下载".into()),
             TaskStatus::Downloading => ("download", "暂停", format!("{}/s", drives::size(t.speed))),
@@ -55,11 +80,27 @@ impl Task {
 }
 
 impl Controller {
-    fn active_drive(&self) -> Option<Arc<BaiduDrive>> {
+    pub(super) fn active_drive(&self) -> Option<Arc<BaiduDrive>> {
         self.accounts
             .borrow()
             .get(self.active.get())
             .map(|a| a.drive.clone())
+    }
+
+    pub(super) fn selected_entries(&self) -> Vec<Entry> {
+        let ids: HashSet<_> = self
+            .rows
+            .iter()
+            .filter(|r| r.selected)
+            .map(|r| r.id.to_string())
+            .collect();
+        self.browser
+            .borrow()
+            .entries()
+            .iter()
+            .filter(|e| ids.contains(&e.id))
+            .cloned()
+            .collect()
     }
 
     pub(super) fn begin_download(self: &Rc<Self>) {
@@ -73,20 +114,7 @@ impl Controller {
             self.notify("请点击「更改」选择可用的下载目录");
             return;
         }
-        let ids: HashSet<_> = self
-            .rows
-            .iter()
-            .filter(|r| r.selected)
-            .map(|r| r.id.to_string())
-            .collect();
-        let entries = self
-            .browser
-            .borrow()
-            .entries()
-            .iter()
-            .filter(|e| ids.contains(&e.id))
-            .cloned()
-            .collect::<Vec<_>>();
+        let entries = self.selected_entries();
         if entries.is_empty() {
             self.notify("请重新选择文件或文件夹");
             return;
@@ -234,7 +262,7 @@ impl Controller {
             return;
         };
         let work = self.io.spawn(async move {
-            let mut tasks = manager.get_all_tasks().await;
+            let mut tasks = manager.session_rows(Progress::read).await;
             tasks.sort_by(|a, b| {
                 b.created_at
                     .cmp(&a.created_at)

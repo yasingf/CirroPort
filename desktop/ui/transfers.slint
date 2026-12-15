@@ -1,6 +1,6 @@
 import { ScrollView } from "std-widgets.slint";
 import { CirroTheme as T } from "@theme";
-import { Ui } from "state.slint";
+import { Ui, Job } from "state.slint";
 import { Label, Note, Card, Line, Icon, GlassSwitch, Pill, Segments, Meter } from "controls.slint";
 
 component Stat inherits Card {
@@ -44,14 +44,18 @@ export component Transfers inherits Rectangle {
     }
     if links: Card {
         x: 18px; width: parent.width - 36px; y: 55px; height: 58px;
-        Label { x: 16px; text: Ui.queue == 1 ? "离线任务" : "我的分享"; font-weight: 600; }
-        Pill { x: parent.width - self.width - 14px; primary: true; label: Ui.queue == 1 ? "解析并离线" : "解析转存"; action: Ui.queue == 1 ? "offline" : "new-share"; }
+        Label { x: 16px; text: Ui.queue == 1 ? "离线任务" : Ui.demo ? "我的分享" : "本次登录创建的分享"; font-weight: 600; }
+        Pill { x: parent.width - self.width - 14px; primary: true; label: Ui.queue == 1 ? "解析并离线" : Ui.demo ? "解析转存" : "去网盘分享"; action: Ui.queue == 1 ? "offline" : Ui.demo ? "new-share" : "start-share"; }
     }
     ScrollView {
         x: 18px; width: parent.width - 32px; y: root.uploads && !root.links ? 174px : 128px;
         height: root.height - self.y - 8px; content-width: self.visible-width; content-height: Ui.jobs.length*94px;
         horizontal-scrollbar-policy: always-off;
-        for item[i] in Ui.jobs: Card {
+        property <int> first: max(0, floor(abs(self.content-y)/94px)-1);
+        property <int> visible-count: clamp(Ui.jobs.length - self.first, 0, ceil(self.height/94px)+3);
+        for offset in self.visible-count: Card {
+            property <int> i: parent.first + offset;
+            property <Job> item: Ui.jobs[i];
             x: 0px; y: i*94px; height: 84px; width: root.width - 40px;
             Icon {
                 x: 18px; width: 24px; height: 24px;
@@ -65,7 +69,7 @@ export component Transfers inherits Rectangle {
                 clicked => { Ui.job-action(item.row-id); } }
         }
     }
-    if Ui.jobs.length == 0: Label { horizontal-alignment: center; text: Ui.query != "" ? "没有匹配的任务" : Ui.preparing && !root.uploads ? "正在准备下载…" : "暂无任务"; color: T.secondary; }
+    if Ui.jobs.length == 0: Label { horizontal-alignment: center; text: Ui.query != "" ? "没有匹配的任务" : root.uploads && Ui.queue == 2 ? "暂无分享链接" : Ui.preparing && !root.uploads ? "正在准备下载…" : "暂无任务"; color: T.secondary; }
 }
 export component Backups inherits Rectangle {
     VerticalLayout {

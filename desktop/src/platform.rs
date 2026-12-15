@@ -126,6 +126,8 @@ pub fn capture(w: &Shell, dir: String) {
         (7, 1),
         (7, 1),
         (0, 0),
+        (0, 0),
+        (0, 0),
         (-1, 0),
     ]
     .into_iter()
@@ -152,6 +154,7 @@ pub fn capture(w: &Shell, dir: String) {
                     w.window().set_size(slint::LogicalSize::new(1186., 670.));
                 }
                 if page < 0 {
+                    ui.invoke_command("escape".into());
                     ui.invoke_command("login".into());
                 } else {
                     ui.invoke_navigate(page);
@@ -170,7 +173,7 @@ pub fn capture(w: &Shell, dir: String) {
                     ui.set_quota("获取失败".into());
                     ui.set_capacity(0.);
                 }
-                if idx == 8 || idx == 11 {
+                if matches!(idx, 8 | 11 | 12 | 13) {
                     let temp = w.as_weak();
                     slint::Timer::single_shot(std::time::Duration::from_millis(220), move || {
                         let Some(w) = temp.upgrade() else { return };
@@ -180,6 +183,21 @@ pub fn capture(w: &Shell, dir: String) {
                         }
                         if idx == 8 {
                             ui.invoke_select(0, false, false, false);
+                        } else if idx == 12 {
+                            ui.invoke_command("share".into());
+                        } else if idx == 13 {
+                            ui.invoke_activate(0);
+                            let weak = w.as_weak();
+                            slint::Timer::single_shot(
+                                std::time::Duration::from_millis(165),
+                                move || {
+                                    if let Some(w) = weak.upgrade() {
+                                        if w.global::<Ui>().get_demo() {
+                                            w.global::<Ui>().invoke_activate(0);
+                                        }
+                                    }
+                                },
+                            );
                         } else {
                             ui.invoke_command("download".into());
                         }
@@ -215,7 +233,7 @@ pub fn capture(w: &Shell, dir: String) {
                             image::ColorType::Rgba8,
                         );
                     }
-                    if idx == 12 {
+                    if idx == 14 {
                         let _ = slint::quit_event_loop();
                     }
                 });

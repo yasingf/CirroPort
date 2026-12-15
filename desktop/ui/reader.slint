@@ -1,0 +1,92 @@
+import { ListView } from "std-widgets.slint";
+import { CirroTheme as T } from "@theme";
+import { Ui } from "state.slint";
+import { Label, Note, Card, Icon, Input, Pill, Segments, Line } from "controls.slint";
+
+// Slint routes copy through the native clipboard. Keep content selectable
+// if the desktop environment does not provide a clipboard.
+component CopyField inherits Rectangle {
+    in property <string> value;
+    in property <string> button;
+    property <bool> copied;
+    height: 46px;
+    background: T.input; border-radius: 999px; border-width: 1px; border-color: T.line;
+    input := TextInput {
+        x: 16px; width: parent.width - copy-button.width - 30px; height: parent.height;
+        single-line: true; read-only: true; vertical-alignment: center;
+        text: root.value; color: T.ink; font-size: 12px;
+        selection-background-color: T.accent;
+    }
+    copy-button := Pill {
+        x: parent.width - self.width - 8px; primary: true;
+        label: root.copied ? "已复制" : root.button;
+        clicked => { input.select-all(); input.copy(); root.copied = true; }
+    }
+}
+
+export component ShareDialog inherits Card {
+    width: 480px; height: 294px; background: T.float-bg; border-radius: T.panel-radius;
+    drop-shadow-color: #0b1b3030; drop-shadow-offset-y: 8px; drop-shadow-blur: 24px;
+    property <bool> ready: Ui.share-link != "";
+    TouchArea {}
+    Icon { x: 24px; y: 23px; width: 21px; height: 21px; ink: T.accent; source: @image-url("../assets/icons/share.svg"); }
+    Label { x: 53px; y: 19px; height: 28px; text: root.ready ? (Ui.page == 5 ? "分享链接" : "分享链接已创建") : "创建分享链接"; font-weight: 700; font-size: 16px; }
+    Note { x: 24px; y: 50px; height: 21px; width: parent.width - 48px; text: Ui.share-title; }
+    if !ready: Card {
+        x: 24px; y: 82px; width: parent.width - 48px; height: 116px;
+        Label { x: 16px; y: 0; height: 56px; text: "有效期"; font-weight: 550; }
+        Segments { x: 96px; y: 11px; width: parent.width - 110px;
+            options: ["1 天","7 天","30 天","永久"]; current: Ui.share-period; pick(i) => { Ui.share-period = i; } }
+        Line { y: 56px; x: 14px; width: parent.width - 28px; }
+        Label { x: 16px; y: 56px; height: 59px; text: "提取码"; font-weight: 550; }
+        Input { x: 96px; y: 68px; width: parent.width - 206px; height: 35px; value <=> Ui.share-code; hint: "4 位字母或数字"; accepted => { Ui.command("create-link"); } }
+        Pill { x: parent.width - self.width - 14px; y: 70px; label: "换一个"; action: "random-code"; }
+        if Ui.share-busy: TouchArea {}
+    }
+    if !ready: Text {
+        x: 24px; y: 205px; height: 37px; width: parent.width - 48px; wrap: char-wrap; overflow: elide;
+        color: Ui.share-note != "" && !Ui.demo ? T.danger : T.secondary; font-size: 11px;
+        text: Ui.share-note != "" ? Ui.share-note : Ui.demo ? "示例模式不会创建真实链接" : "获得链接和提取码的人可访问所选内容";
+    }
+    if ready: Rectangle {
+        Label { x: 24px; y: 89px; height: 22px; text: "提取码  " + Ui.share-code; font-weight: 600; color: T.accent; }
+        Note { x: 200px; y: 89px; height: 22px; width: parent.width - 224px; horizontal-alignment: right; text: ["有效期 1 天","有效期 7 天","有效期 30 天","永久有效"][Ui.share-period]; }
+        CopyField { x: 24px; y: 129px; width: parent.width - 48px; button: "复制链接"; value: Ui.share-link + "?pwd=" + Ui.share-code; }
+        Note { x: 24px; y: 186px; height: 22px; text: "链接已包含提取码，可在百度网盘管理分享。"; }
+    }
+    HorizontalLayout {
+        height: 32px; x: 24px; width: parent.width - 48px; y: parent.height - 54px; alignment: end; spacing: 8px;
+        Pill { label: root.ready ? "完成" : "取消"; action: "escape"; enabled: !Ui.share-busy; }
+        if !root.ready: Pill { label: Ui.share-busy ? "正在创建…" : "创建链接"; action: "create-link"; primary: true; enabled: !Ui.share-busy && !Ui.demo; }
+    }
+}
+
+export component ReaderDialog inherits Card {
+    property <bool> video: Ui.modal == 8;
+    width: video ? 488px : 748px;
+    height: video ? 254px : 508px;
+    background: T.float-bg; border-radius: T.panel-radius;
+    drop-shadow-color: #0b1b3030; drop-shadow-offset-y: 8px; drop-shadow-blur: 24px;
+    TouchArea {}
+    Icon { x: 24px; y: 22px; width: 21px; height: 21px; ink: T.accent;
+        source: root.video ? @image-url("../assets/icons/video.svg") : @image-url("../assets/icons/doc.svg"); }
+    Label { x: 53px; y: 18px; height: 28px; width: parent.width - 120px; text: Ui.current.name; font-weight: 650; font-size: 15px; }
+    Note { x: 24px; y: 50px; height: 22px; width: parent.width - 48px; text: Ui.read-notice; }
+    Pill { x: parent.width - self.width - 18px; y: 17px; has-icon: true; glyph: @image-url("../assets/icons/close.svg"); plain: true; action: "escape"; }
+    if !video: Card {
+        x: 22px; y: 83px; width: parent.width - 44px; height: parent.height - 105px;
+        ListView {
+            x: 14px; y: 13px; width: parent.width - 28px; height: parent.height - 26px;
+            horizontal-scrollbar-policy: always-off;
+            for line in Ui.read-lines: Text {
+                text: line == "" ? " " : line; color: T.ink; font-size: 13px;
+                width: parent.visible-width - 6px; height: max(22px,self.preferred-height + 3px); wrap: char-wrap;
+            }
+        }
+    }
+    if video && Ui.player-url != "": Rectangle {
+        CopyField { x: 24px; y: 89px; width: parent.width - 48px; button: "复制播放地址"; value: Ui.player-url; }
+        Note { x: 24px; y: 150px; height: 21px; text: "仅本机可用。关闭此窗口后停止读取视频。"; }
+    }
+    if video: Pill { x: parent.width - self.width - 24px; y: parent.height - 54px; label: Ui.player-url != "" ? "结束播放" : "关闭"; action: "escape"; primary: true; }
+}

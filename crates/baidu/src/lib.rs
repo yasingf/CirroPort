@@ -1,6 +1,7 @@
 //! Adapts one authenticated Baidu account.
 
 mod download;
+mod share;
 pub use download::{DownloadOptions, Report};
 
 use cirroport_core::{
@@ -10,6 +11,8 @@ use cirroport_engine::{FileItem, NetdiskClient};
 use std::sync::Arc;
 
 pub use cirroport_engine::auth::{CookieLoginAuth, QRCodeAuth, QRCodeStatus, UserAuth};
+
+pub use cirroport_engine::netdisk::client::{QuotaError, RemoteFile};
 
 pub const PROVIDER_NAME: &str = "百度网盘";
 const PAGE_SIZE: u32 = 100;
@@ -27,11 +30,12 @@ impl BaiduDrive {
             .map_err(|_| ListError::Unavailable)
     }
 
-    pub async fn quota(&self) -> Result<(u64, u64), ListError> {
-        self.client
-            .get_quota()
-            .await
-            .map_err(|_| ListError::Unavailable)
+    pub async fn quota(&self) -> Result<(u64, u64), QuotaError> {
+        self.client.get_quota().await
+    }
+
+    pub async fn preview(&self, path: &str, size: u64) -> Option<RemoteFile> {
+        self.client.open_preview(path, size).await.ok()
     }
 
     pub async fn create_folder(&self, parent: &str, name: &str) -> Result<(), ListError> {

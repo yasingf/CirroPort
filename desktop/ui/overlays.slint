@@ -1,3 +1,4 @@
+import { ShareDialog, ReaderDialog } from "reader.slint";
 import { AboutSlint } from "std-widgets.slint";
 import { CirroTheme as T } from "@theme";
 import { Ui } from "state.slint";
@@ -11,7 +12,7 @@ export component Login inherits Rectangle {
         width: 502px; height: 506px;
         background: T.surface.with-alpha(0.91); border-radius: T.panel-radius;
         drop-shadow-color: #1830381e; drop-shadow-blur: 28px; drop-shadow-offset-y: 9px;
-        Image { y: 18px; width: 78px; height: 78px; source: @image-url("../assets/cirroport.png"); }
+        Image { y: 18px; width: 78px; height: 78px; source: T.app-icon; }
         Label { y: 100px; width: parent.width; height: 28px; horizontal-alignment: center; text: Ui.locked ? "解锁 CirroPort" : Ui.configure-lock ? "设置访问密码" : "登录或添加百度网盘账号"; font-size: 19px; font-weight: 700; }
         Note { y: 134px; width: parent.width; height: 21px; horizontal-alignment: center;
             text: Ui.auth == 2 ? "访问密码仅在本次会话内有效" : "已有账号保持在线，新增账号仅在本次会话内保留"; }
@@ -95,7 +96,9 @@ export component Overlay inherits Rectangle {
             Pill { label: "开始下载"; primary: true; action: "confirm"; }
         }
     }
-    if Ui.modal > 0 && Ui.modal != 5: Card {
+    if Ui.modal == 6: ShareDialog {}
+    if Ui.modal == 7 || Ui.modal == 8: ReaderDialog {}
+    if Ui.modal > 0 && Ui.modal < 5: Card {
         width: 420px; height: Ui.modal == 4 ? 145px : 202px; background: T.float-bg;
         VerticalLayout {
             padding: 24px; spacing: 16px;

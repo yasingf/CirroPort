@@ -1,6 +1,9 @@
 // 网盘客户端实现
 
+mod preview;
 mod quota;
+pub use preview::RemoteFile;
+pub use quota::QuotaError;
 
 use crate::auth::constants::USER_AGENT as WEB_USER_AGENT; // 导入登录时的 UA,确保一致
 use crate::auth::constants::{
@@ -1298,9 +1301,7 @@ impl NetdiskClient {
             sign.url_params()
         );
 
-        debug!("Locate 请求 URL: {}", url);
-        debug!("UID: {}", self.uid());
-        debug!("BDUSS: {}...", &self.bduss()[..20.min(self.bduss().len())]);
+        debug!("正在请求下载地址");
 
         // 4. 发送 POST 请求
         let response = match self
@@ -1465,10 +1466,9 @@ impl NetdiskClient {
         }
 
         info!(
-            "选择下载链接 (索引: {}, 总数: {}): {}",
+            "选择下载链接 (索引: {}, 总数: {})",
             selected_index,
-            urls.len(),
-            selected_url
+            urls.len()
         );
 
         Ok(selected_url.clone())
@@ -3779,6 +3779,24 @@ impl NetdiskClient {
     // 分享链接相关 API
     // =====================================================
 
+    /// Refresh only the web-session data needed by quota and sharing.
+    async fn refresh_web_token(&self) -> Result<Option<String>> {
+        let response = self
+            .client
+            .get("https://pan.baidu.com/disk/home")
+            .header("User-Agent", &self.web_user_agent)
+            .send()
+            .await?;
+        if let Some(new) = response
+            .cookies()
+            .find(|c| c.name() == "PANPSC" && !c.value().is_empty())
+            .map(|c| c.value().to_owned())
+        {
+            *self.panpsc_cookie.lock().await = Some(new);
+        }
+        self.fetch_bdstoken_with_panpsc().await
+    }
+
     /// 创建分享链接
     ///
     /// # 参数
@@ -3799,22 +3817,38 @@ impl NetdiskClient {
         period: i32,
         pwd: &str,
     ) -> Result<crate::netdisk::ShareSetResponse> {
-        info!(
-            "创建分享链接: paths={:?}, period={}, pwd={}",
-            paths, period, pwd
+        anyhow::ensure!(
+            !paths.is_empty() && matches!(period, 0 | 1 | 7 | 30),
+            "无效的分享参数"
         );
-
-        // 构建 path_list JSON 数组
-        let path_list = serde_json::to_string(paths).context("序列化路径列表失败")?;
-
-        let url = "https://pan.baidu.com/share/pset";
-
-        let response = self
+        anyhow::ensure!(
+            pwd.len() == 4 && pwd.bytes().all(|b| b.is_ascii_alphanumeric()),
+            "提取码需为 4 位字母或数字"
+        );
+        let path_list = serde_json::to_string(paths)?;
+        let mut token = self.bdstoken.lock().await.clone().filter(|s| !s.is_empty());
+        if token.is_none() {
+            token =
+                tokio::time::timeout(std::time::Duration::from_secs(4), self.refresh_web_token())
+                    .await
+                    .ok()
+                    .and_then(Result::ok)
+                    .flatten();
+        }
+        let mut request = self
             .client
-            .post(url)
-            .header("Cookie", self.bduss_cookie_header())
+            .post("https://pan.baidu.com/share/pset")
+            .header("Cookie", self.collect_all_baidu_cookies().await?)
             .header("User-Agent", &self.web_user_agent)
             .header("Referer", "https://pan.baidu.com/disk/home")
+            .query(&[("web", "1"), ("channel", "chunlei")])
+            .query(&[("app_id", BAIDU_APP_ID), ("clienttype", CLIENT_TYPE)]);
+        if let Some(token) = token {
+            request = request.query(&[("bdstoken", token)]);
+        }
+        // A timed-out POST may already have succeeded. Never replay it or
+        // write the paths, passcode, resulting URL or response body to logs.
+        let response = request
             .form(&[
                 ("path_list", path_list.as_str()),
                 ("period", &period.to_string()),
@@ -3823,39 +3857,14 @@ impl NetdiskClient {
                 ("channel_list", "[]"),
                 ("share_type", "9"),
             ])
+            .timeout(std::time::Duration::from_secs(16))
             .send()
             .await
-            .context("创建分享链接请求失败")?;
-
-        let status = response.status();
-        let response_text = response.text().await.context("读取分享响应失败")?;
-
-        info!(
-            "创建分享链接响应: status={}, body={}",
-            status, response_text
-        );
-
-        let share_response: crate::netdisk::ShareSetResponse = serde_json::from_str(&response_text)
-            .with_context(|| {
-                format!(
-                    "解析分享响应失败（HTTP {}），百度返回了非预期的内容",
-                    status
-                )
-            })?;
-
-        if share_response.is_success() {
-            info!(
-                "创建分享链接成功: link={}, shareid={}",
-                share_response.link, share_response.shareid
-            );
-        } else {
-            warn!(
-                "创建分享链接失败: errno={}, errmsg={}, show_msg={}",
-                share_response.errno, share_response.errmsg, share_response.show_msg
-            );
-        }
-
-        Ok(share_response)
+            .map_err(|_| anyhow::anyhow!("未收到分享响应"))?;
+        response
+            .json()
+            .await
+            .map_err(|_| anyhow::anyhow!("无法解析分享结果"))
     }
 
     /// 取消分享

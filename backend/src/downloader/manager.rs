@@ -6305,6 +6305,20 @@ impl DownloadManager {
         result
     }
 
+    /// Lightweight projections for live UI updates. Never copy per-chunk state,
+    /// credentials or history into the periodic desktop snapshot.
+    pub async fn session_rows<T>(&self, project: impl Fn(&DownloadTask) -> T) -> Vec<T> {
+        let tasks = self.tasks.read().await;
+        let mut rows = Vec::with_capacity(tasks.len());
+        for task in tasks.values() {
+            let task = task.lock().await;
+            if !task.is_backup {
+                rows.push(project(&task));
+            }
+        }
+        rows
+    }
+
     /// 获取所有任务（包括当前任务和历史任务，排除备份任务）
     pub async fn get_all_tasks(&self) -> Vec<DownloadTask> {
         let tasks = self.tasks.read().await;

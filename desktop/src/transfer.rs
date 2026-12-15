@@ -223,7 +223,7 @@ impl Controller {
             if t.queue == 1 {
                 counts[1] += 1;
             }
-            if t.queue == queue {
+            if t.queue == queue && matches!(ui.get_page(), 4 | 5) {
                 active |= running;
                 paused |= t.job.state == "paused";
                 if t.job.name.to_lowercase().contains(&query) {
@@ -240,7 +240,20 @@ impl Controller {
                 Default::default()
             }
         };
-        ui.set_jobs(Rc::new(VecModel::from(jobs)).into());
+        if queue == 3 && !ui.get_demo() {
+            jobs = self.share_rows(&query);
+        }
+        // Preserve the model and scroll position across ticks. Unchanged
+        // completed rows need neither property updates nor layout work.
+        if self.jobs.row_count() != jobs.len() {
+            self.jobs.set_vec(jobs);
+        } else {
+            for (index, job) in jobs.into_iter().enumerate() {
+                if self.jobs.row_data(index).as_ref() != Some(&job) {
+                    self.jobs.set_row_data(index, job);
+                }
+            }
+        }
         ui.set_download_count(count(counts[0]));
         ui.set_upload_count(count(counts[1]));
         ui.set_speed(if speed && ui.get_demo() {
@@ -265,6 +278,10 @@ impl Controller {
         let w = self.window.unwrap();
         let ui = w.global::<Ui>();
         if ui.get_locked() {
+            return;
+        }
+        if !ui.get_demo() && self.queue() == 3 {
+            self.view_share(i as usize);
             return;
         }
         if !ui.get_demo() {
@@ -325,6 +342,10 @@ impl Controller {
             "scan" | "run-backup" if demo => {
                 ui.set_last_run("刚刚 · 扫描完成，无新增文件".into());
                 self.notify("示例扫描完成");
+            }
+            "start-share" => {
+                self.navigate(0);
+                self.notify("在百度网盘选择文件或文件夹后，点击「分享」");
             }
             "new-download" => {
                 self.navigate(0);
@@ -417,10 +438,9 @@ impl Controller {
                     _ => (),
                 }
             }
-            "demo-download" | "upload" | "encrypt" | "share" if demo => {
+            "demo-download" | "upload" | "encrypt" if demo => {
                 let q = match key {
                     "demo-download" => 0,
-                    "share" => 3,
                     _ => 1,
                 };
                 let mut added = false;
@@ -434,7 +454,7 @@ impl Controller {
                         &entry.name,
                         "示例任务",
                         &entry.size,
-                        if q == 3 { "share" } else { "paused" },
+                        "paused",
                         0.,
                     ));
                     added = true;
