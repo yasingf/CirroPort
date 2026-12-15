@@ -1,46 +1,98 @@
-import { CirroTheme } from "@theme";
-import { Pill } from "controls.slint";
-import { AboutSlint } from "std-widgets.slint";
+import { CirroTheme as T } from "@theme";
+import { Ui, FileRow } from "state.slint";
+import { Sidebar, ToolBar, TitleBar } from "chrome.slint";
+import { Login, Overlay } from "overlays.slint";
+import { Settings } from "settings.slint";
+import { Transfers, Backups } from "transfers.slint";
+import { Files } from "files.slint";
+import { Label, Note, Pill } from "controls.slint";
+export { CirroTheme, PaletteId } from "@theme";
+export { Ui, FileRow, Job } from "state.slint";
 
-// Use strings for 64-bit IDs and sizes. Slint's int is signed 32-bit.
-export struct FileRow {
-    id: string,
-    name: string,
-    is-folder: bool,
-    locator: string,
-    bytes: string,
-}
-
-// Development host only. Keep the bindings when the approved layout arrives.
 export component Shell inherits Window {
     title: "CirroPort";
-    background: CirroTheme.surface;
     icon: @image-url("../assets/cirroport.png");
-    preferred-width: 480px;
-    preferred-height: 280px;
-
-    in property <string> provider-name;
-    in property <bool> connected;
-    in property <bool> busy;
-    in property <bool> can-load-more;
-    in property <string> error-message;
-    in property <[FileRow]> files;
+    preferred-width: 1186px;
+    preferred-height: 670px;
+    min-width: 980px;
+    min-height: 610px;
+    no-frame: true;
+    background: transparent;
+    default-font-size: 13px;
+    default-font-family: T.mac ? "PingFang SC" : "Microsoft YaHei UI";
+    forward-focus: focus;
+    in-out property <[FileRow]> files <=> Ui.rows;
+    in-out property <bool> busy <=> Ui.busy;
+    in-out property <bool> connected <=> Ui.connected;
+    in-out property <bool> can-load-more <=> Ui.more;
+    in-out property <string> error-message <=> Ui.failure;
+    in-out property <string> provider-name;
     callback open-root();
     callback open-folder(string);
     callback load-more();
-
-    VerticalLayout {
-        padding: 24px;
-        spacing: 12px;
-        Text {
-            text: root.title;
-            horizontal-alignment: center;
-            font-size: 24px;
+    focus := FocusScope {
+        key-pressed(e) => {
+            if e.text == Key.Escape { Ui.command("escape"); return accept; }
+            if !Ui.login && Ui.modal == 0 && Ui.overlay == 0 && Ui.page < 6 {
+                if Ui.file-page && (e.modifiers.control || e.modifiers.meta) && e.text.to-lowercase() == "a" { Ui.command("select-all"); return accept; }
+                if (e.modifiers.control || e.modifiers.meta) && e.text.to-lowercase() == "k" {
+                    if T.mac { tools.focus-search(); } else { titlebar.focus-search(); } return accept;
+                }
+                if Ui.file-page && e.text == Key.Return { Ui.command("open-selected"); return accept; }
+            }
+            return reject;
         }
-        Text {
-            text: root.provider-name + " · " + (root.connected ? "已连接" : "未连接");
-            horizontal-alignment: center;
+        pane := Rectangle {
+            border-radius: T.panel-radius + T.inset;
+            border-color: T.stroke; border-width: 1px; clip: true;
+            background: T.native-glass ? T.base.with-alpha(T.mac ? 0.57 : T.material == 0 ? 0.61 : 0.78) :
+                @linear-gradient(138deg, T.base, T.base.mix(T.bright,0.16) 47%, T.base.mix(T.primary,0.17));
+            titlebar := TitleBar { width: 100%; y: 0; visible: !T.mac; }
+            property <length> top: !T.mac ? 46px : 0px;
+            property <length> left: Ui.sidebar || !T.mac ? T.side + 2*T.inset : 0px;
+            if !Ui.login && Ui.sidebar: Sidebar {
+                x: T.inset; y: T.mac ? T.inset : pane.top; width: T.side; height: pane.height - self.y - T.inset;
+            }
+            canvas := Rectangle {
+                visible: !Ui.login;
+                x: pane.left; y: pane.top;
+                width: pane.width - self.x - (T.mac ? 0px : T.inset);
+                height: pane.height - self.y - (T.mac ? 0px : T.inset);
+                border-radius: T.mac ? 0px : T.panel-radius;
+                background: T.mac ? transparent : T.surface.with-alpha(T.material == 0 ? 0.91 : 0.96);
+                border-color: T.stroke; border-width: T.mac ? 0px : 1px;
+                tools := ToolBar { y: 0px; }
+                Rectangle {
+                    y: tools.height; height: parent.height - self.y;
+                    if Ui.file-page : Files { }
+                    if Ui.page == 4 || Ui.page == 5: Transfers { }
+                    if Ui.page == 6: Backups { }
+                    if Ui.page == 7: Settings { }
+                }
+            }
+            if Ui.login: Login { x: 0px; width: 100%; y: pane.top; height: parent.height - self.y; }
+            if Ui.overlay > 0 || Ui.modal > 0: Overlay { }
+            if Ui.toast != "": Rectangle {
+                y: root.height - 113px; height: 38px; width: min(root.width - 40px, message.preferred-width + 44px);
+                background: T.ink; border-radius: 999px;
+                message := Label { text: Ui.toast; color: T.surface; horizontal-alignment: center; }
+                TouchArea { clicked => { Ui.toast = ""; } }
+            }
         }
-        AboutSlint { }
+    }
+    // A frameless window still needs native edge and corner resizing.
+    for edge[i] in ["nw", "n", "ne", "w", "e", "sw", "s", "se"]: TouchArea {
+        property <bool> left: i == 0 || i == 3 || i == 5;
+        property <bool> right: i == 2 || i == 4 || i == 7;
+        property <bool> side: i == 3 || i == 4;
+        width: side ? 5px : left || right ? 14px : parent.width - 28px;
+        height: side ? parent.height - 28px : left || right ? 14px : 5px;
+        x: left ? 0px : right ? parent.width - self.width : 14px;
+        y: side ? 14px : i < 3 ? 0px : parent.height - self.height;
+        mouse-cursor: side ? MouseCursor.ew-resize : i == 1 || i == 6 ? MouseCursor.ns-resize :
+                      i == 0 || i == 7 ? MouseCursor.nwse-resize : MouseCursor.nesw-resize;
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.left { Ui.window-action(edge); }
+        }
     }
 }

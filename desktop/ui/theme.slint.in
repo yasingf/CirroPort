@@ -22,7 +22,7 @@ export global CirroTheme {
     out property <length> inset: mac ? 10px : 8px;
     out property <length> panel-radius: mac ? 14px : 12px;
     out property <length> side: mac ? 240px : 224px;
-    out property <duration> spring: reduce-motion ? 0ms : mac ? 380ms : 360ms;
+    out property <duration> spring: reduce-motion ? 0ms : 240ms;
     out property <duration> fold: reduce-motion ? 0ms : 300ms;
     out property <duration> press: reduce-motion ? 0ms : 145ms;
 }

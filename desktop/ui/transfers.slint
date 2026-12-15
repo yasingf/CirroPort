@@ -1,0 +1,92 @@
+import { ScrollView } from "std-widgets.slint";
+import { CirroTheme as T } from "@theme";
+import { Ui } from "state.slint";
+import { Label, Note, Card, Line, Icon, GlassSwitch, Pill, Segments, Meter } from "controls.slint";
+
+component Stat inherits Card {
+    in property <string> label;
+    in property <string> value;
+    in property <string> footer;
+    in property <bool> wave;
+    height: 104px;
+    VerticalLayout {
+        padding: 15px; spacing: 5px; alignment: center;
+        Note { text: root.label; }
+        Label { text: root.value; font-size: 21px; font-weight: 700; color: root.wave ? T.accent : T.ink; }
+        Note { text: root.footer; }
+    }
+    if wave && Ui.demo: Rectangle {
+        width: min(84px,parent.width*0.29); height: 36px; x: parent.width - self.width - 13px;
+        for v[i] in [4,14,23,15,29,11,32,16,9,17,26,20,12,22,8]: Rectangle {
+            x: i*parent.width/15; width: 3px; height: Ui.paused ? 3px : v*1px;
+            border-radius: 3px; background: T.bright.with-alpha(0.75);
+        }
+    }
+}
+export component Transfers inherits Rectangle {
+    property <bool> uploads: Ui.page == 5;
+    property <bool> links: uploads && Ui.queue > 0;
+    if uploads: Segments {
+        x: 18px; y: 5px; width: min(450px,parent.width - 36px);
+        options: ["上传队列","离线下载","转存与分享"]; current: Ui.queue;
+        pick(i) => { Ui.queue = i; Ui.command("queue"); }
+    }
+    if !links: HorizontalLayout {
+        x: 18px; width: parent.width - 36px; y: root.uploads ? 55px : 8px; height: 104px; spacing: 12px;
+        Stat { wave: true; label: root.uploads ? "实时上行速率" : "实时下行速率";
+            value: root.uploads ? (Ui.demo && !Ui.paused ? "18.4 MB/s" : "0 B/s") : Ui.speed;
+            footer: root.uploads ? "上传队列" : Ui.demo ? "32 并发分片" : "下载队列"; }
+        Stat { label: root.uploads ? "秒传校验命中" : "并发任务";
+            value: root.uploads ? (Ui.demo ? "64%" : "—") : (Ui.demo ? "2" : "0") + " / " + Ui.steps[0]; footer: Ui.username; }
+        Stat { label: root.uploads ? "冲突策略" : "今日完成";
+            value: root.uploads ? ["自动重命名","跳过","覆盖"][Ui.conflict] : Ui.demo ? "18.9 GB" : "0 B";
+            footer: root.uploads ? "同名文件" : Ui.demo ? "14 个文件" : "0 个文件"; }
+    }
+    if links: Card {
+        x: 18px; width: parent.width - 36px; y: 55px; height: 58px;
+        Label { x: 16px; text: Ui.queue == 1 ? "离线任务" : "我的分享"; font-weight: 600; }
+        Pill { x: parent.width - self.width - 14px; primary: true; label: Ui.queue == 1 ? "解析并离线" : "解析转存"; action: Ui.queue == 1 ? "offline" : "new-share"; }
+    }
+    ScrollView {
+        x: 18px; width: parent.width - 32px; y: root.uploads && !root.links ? 174px : 128px;
+        height: root.height - self.y - 8px; content-width: self.visible-width; content-height: Ui.jobs.length*94px;
+        horizontal-scrollbar-policy: always-off;
+        for item[i] in Ui.jobs: Card {
+            x: 0px; y: i*94px; height: 84px; width: root.width - 40px;
+            Icon {
+                x: 18px; width: 24px; height: 24px;
+                ink: item.state == "failed" ? T.danger : item.state == "paused" ? T.secondary : item.state == "done" ? T.deep : T.accent;
+                source: item.state == "failed" ? @image-url("../assets/icons/fail.svg") : item.state == "paused" ? @image-url("../assets/icons/pause.svg") : item.state == "done" ? @image-url("../assets/icons/done.svg") : item.state == "upload" ? @image-url("../assets/icons/upload.svg") : item.state == "share" ? @image-url("../assets/icons/share.svg") : @image-url("../assets/icons/download.svg");
+            }
+            Label { x: 57px; width: parent.width - 172px; y: 14px; height: 22px; text: item.name; font-weight: 650; }
+            Note { x: 57px; width: parent.width - 175px; y: 38px; height: 19px; text: item.caption + "  ·  " + item.detail; }
+            if item.state != "share": Meter { x: 57px; y: 64px; width: parent.width - 180px; amount: item.amount; }
+            Pill { x: parent.width - 104px; width: 84px; label: item.action; enabled: item.state != "done"; active: item.state == "paused";
+                clicked => { Ui.job-action(item.row-id); } }
+        }
+    }
+    if Ui.jobs.length == 0: Label { horizontal-alignment: center; text: Ui.query != "" ? "没有匹配的任务" : "暂无任务"; color: T.secondary; }
+}
+export component Backups inherits Rectangle {
+    VerticalLayout {
+        alignment: start; padding-left: 18px; padding-right: 18px; padding-top: 10px; spacing: 14px;
+        Card { height: 128px;
+            Icon { x: 18px; y: 20px; width: 23px; height: 23px; ink: T.accent; source: @image-url("../assets/icons/sync.svg"); }
+            Label { x: 55px; height: 24px; y: 19px; text: Ui.demo ? "设计源文件实时加密备份" : "目录监听"; font-weight: 650; }
+            Note { x: 55px; height: 21px; y: 51px; width: parent.width - 204px; text: Ui.backup-source == "" ? "未选择备份源" : "本地  " + Ui.backup-source; }
+            Note { x: 55px; height: 21px; y: 81px; text: Ui.demo ? "云端  /Backup/DesignAssets   ·   实时监听 + 每日 02:00" : "尚未启用后台备份"; }
+            if Ui.demo: GlassSwitch { x: parent.width - 68px; y: 17px; checked: Ui.backup-enabled; toggled => { Ui.command("toggle-backup"); } }
+            if Ui.demo: Note { x: parent.width - 125px; y: 20px; height: 21px; text: Ui.backup-enabled ? "监听中" : "已暂停"; color: T.deep; }
+            Pill { x: parent.width - self.width - 20px; y: 73px; label: Ui.demo ? "立即同步" : "选择目录"; action: Ui.demo ? "run-backup" : "backup"; }
+        }
+        Card { height: 94px;
+            Label { x: 20px; y: 17px; height: 24px; text: Ui.demo ? "开源镜像分享订阅同步" : "同步规则"; font-weight: 650; }
+            Note { x: 20px; y: 52px; height: 20px; text: ["每 1 小时","每 6 小时","每 12 小时","每日 02:00"][Ui.interval] + "   ·   变动防抖 " + Ui.steps[2] + " 秒   ·   失败重试 " + Ui.steps[3] + " 次"; }
+            Pill { x: parent.width - self.width - 20px; label: "备份设置"; clicked => { Ui.settings = 4; Ui.navigate(7); } }
+        }
+        Card { height: 90px;
+            Label { x: 20px; y: 14px; height: 23px; text: "执行记录"; font-weight: 650; }
+            Note { x: 20px; y: 49px; height: 22px; text: Ui.last-run; }
+        }
+    }
+}

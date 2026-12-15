@@ -1,0 +1,423 @@
+use super::*;
+
+pub(super) struct Task {
+    queue: i32,
+    job: Job,
+}
+impl Task {
+    fn example(
+        queue: i32,
+        name: &str,
+        caption: &str,
+        detail: &str,
+        state: &str,
+        amount: f32,
+    ) -> Self {
+        let action = match state {
+            "paused" => "继续",
+            "done" => "已完成",
+            "failed" => "重试",
+            "share" => "取消分享",
+            _ => "暂停",
+        };
+        Self {
+            queue,
+            job: Job {
+                row_id: 0,
+                name: name.into(),
+                caption: caption.into(),
+                detail: detail.into(),
+                state: state.into(),
+                amount,
+                action: action.into(),
+            },
+        }
+    }
+    fn pause(&mut self, paused: bool) {
+        self.job.state = if paused {
+            "paused"
+        } else if self.queue == 1 {
+            "upload"
+        } else {
+            "download"
+        }
+        .into();
+        self.job.action = if paused { "继续" } else { "暂停" }.into();
+    }
+}
+
+impl Controller {
+    pub(super) fn reset_tasks(&self) {
+        let w = self.window.unwrap();
+        let ui = w.global::<Ui>();
+        let demo = ui.get_demo();
+        self.tasks.replace(if demo {
+            vec![
+                Task::example(
+                    0,
+                    "4K_Master_Demo_2026.mkv",
+                    "5.05 / 6.82 GB · 16 线程",
+                    "28.4 MB/s · 剩余 01:02",
+                    "download",
+                    0.74,
+                ),
+                Task::example(
+                    0,
+                    "Dataset_Images_2026Q4.tar.zst",
+                    "3.10 / 10.0 GB · 断点已保存",
+                    "Work_Backup",
+                    "paused",
+                    0.31,
+                ),
+                Task::example(
+                    0,
+                    "CirroPort_Build_Artifacts.zip",
+                    "1.45 GB",
+                    "今天 10:26",
+                    "done",
+                    1.,
+                ),
+                Task::example(
+                    0,
+                    "Archive_2025_Raw.rar",
+                    "连接超时",
+                    "请检查网络",
+                    "failed",
+                    0.12,
+                ),
+                Task::example(
+                    1,
+                    "CirroPort_Design_System_v2.zip",
+                    "AES-256-GCM · 842 MB / 1.20 GB",
+                    "18.4 MB/s · 剩余 00:21",
+                    "upload",
+                    0.68,
+                ),
+                Task::example(
+                    1,
+                    "Raw_4K_Footage_Clip04.mov",
+                    "1.15 / 4.80 GB · 断点已保存",
+                    "目标 /Media_Raw",
+                    "paused",
+                    0.24,
+                ),
+                Task::example(
+                    1,
+                    "Blender_Celadon_Scenes.blend",
+                    "秒传完成",
+                    "0.3 秒",
+                    "done",
+                    1.,
+                ),
+                Task::example(
+                    2,
+                    "ubuntu-24.04.2-desktop-amd64.iso",
+                    "云端拉取 · 5.80 GB",
+                    "保存到 /离线下载",
+                    "download",
+                    0.88,
+                ),
+                Task::example(
+                    2,
+                    "Rust_Offline_Toolchain.tar.gz",
+                    "已保存",
+                    "/开发归档",
+                    "done",
+                    1.,
+                ),
+                Task::example(
+                    3,
+                    "CirroPort_UI_Kit_Public.zip",
+                    "分享有效期剩余 6 天",
+                    "已分享",
+                    "share",
+                    1.,
+                ),
+                Task::example(
+                    3,
+                    "Old_Design_Draft.zip",
+                    "源文件已删除",
+                    "已失效",
+                    "share",
+                    0.,
+                ),
+            ]
+        } else {
+            vec![]
+        });
+        ui.set_backup_enabled(demo);
+        ui.set_backup_source(if demo { "DesignAssets" } else { "" }.into());
+        ui.set_last_run(
+            if demo {
+                "今天 08:00 · 新增 3 项"
+            } else {
+                "尚无执行记录"
+            }
+            .into(),
+        );
+        self.tasks_refresh();
+    }
+
+    fn queue(&self) -> i32 {
+        let w = self.window.unwrap();
+        let ui = w.global::<Ui>();
+        if ui.get_page() == 5 {
+            ui.get_queue() + 1
+        } else {
+            0
+        }
+    }
+
+    pub(super) fn tasks_refresh(&self) {
+        let w = self.window.unwrap();
+        let ui = w.global::<Ui>();
+        let tasks = self.tasks.borrow();
+        let query = ui.get_query().to_lowercase();
+        let queue = self.queue();
+        let mut jobs = Vec::new();
+        let mut active = false;
+        let mut speed = false;
+        let mut counts = [0, 0];
+        let mut paused = false;
+        for (i, t) in tasks.iter().enumerate() {
+            let running = matches!(t.job.state.as_str(), "upload" | "download");
+            if t.queue == 0 && running {
+                speed = true;
+            }
+            if t.queue == 0 && (running || t.job.state == "paused") {
+                counts[0] += 1;
+            }
+            if t.queue == 1 {
+                counts[1] += 1;
+            }
+            if t.queue == queue {
+                active |= running;
+                paused |= t.job.state == "paused";
+                if t.job.name.to_lowercase().contains(&query) {
+                    let mut job = t.job.clone();
+                    job.row_id = i as i32;
+                    jobs.push(job);
+                }
+            }
+        }
+        let count = |n: i32| {
+            if n > 0 {
+                slint::SharedString::from(n.to_string())
+            } else {
+                Default::default()
+            }
+        };
+        ui.set_jobs(Rc::new(VecModel::from(jobs)).into());
+        ui.set_download_count(count(counts[0]));
+        ui.set_upload_count(count(counts[1]));
+        ui.set_speed(
+            if speed && ui.get_demo() {
+                "42.6 MB/s"
+            } else {
+                "0 B/s"
+            }
+            .into(),
+        );
+        ui.set_paused(!active && paused);
+        platform::update_speed(&w);
+    }
+    pub(super) fn task_action(&self, i: i32) {
+        let mut tasks = self.tasks.borrow_mut();
+        let Some(t) = tasks.get_mut(i as usize) else {
+            return;
+        };
+        match t.job.state.as_str() {
+            "done" => return,
+            "share" => {
+                tasks.remove(i as usize);
+            }
+            "paused" | "failed" => t.pause(false),
+            _ => t.pause(true),
+        }
+        drop(tasks);
+        self.tasks_refresh();
+    }
+
+    pub(super) fn transfer_action(self: &Rc<Self>, key: &str) {
+        let w = self.window.unwrap();
+        let ui = w.global::<Ui>();
+        let demo = ui.get_demo();
+        match key {
+            "queue" => self.tasks_refresh(),
+            "pause" => {
+                for t in self
+                    .tasks
+                    .borrow_mut()
+                    .iter_mut()
+                    .filter(|t| t.queue == self.queue())
+                {
+                    if matches!(t.job.state.as_str(), "paused" | "upload" | "download") {
+                        t.pause(!ui.get_paused());
+                    }
+                }
+                self.tasks_refresh();
+            }
+            "clear-jobs" => {
+                self.tasks
+                    .borrow_mut()
+                    .retain(|t| t.queue != self.queue() || t.job.state != "done");
+                self.tasks_refresh();
+            }
+            "scan" | "run-backup" if demo => {
+                ui.set_last_run("刚刚 · 扫描完成，无新增文件".into());
+                self.notify("示例扫描完成");
+            }
+            "new" | "offline" | "new-share" | "new-download" | "delete" => {
+                let (modal, title) = match key {
+                    "new" => (1, "新建文件夹"),
+                    "offline" => (2, "新建离线任务"),
+                    "new-share" => (3, "转存分享"),
+                    "delete" => (4, "移除所选示例项？"),
+                    _ => (5, "新建下载"),
+                };
+                if !demo && (modal != 1 || !ui.get_connected()) {
+                    self.notify("该操作尚未接入，未更改任何文件");
+                    return;
+                }
+                ui.set_field("".into());
+                ui.set_modal_title(title.into());
+                ui.set_modal(modal);
+            }
+            "confirm" => {
+                let mode = ui.get_modal();
+                let value = ui.get_field().trim().to_owned();
+                if mode != 4 && value.is_empty() {
+                    self.notify("请填写内容");
+                    return;
+                }
+                if mode == 1
+                    && (value.contains(['/', '\\', '\0']) || matches!(value.as_str(), "." | ".."))
+                {
+                    self.notify("请输入有效的文件夹名");
+                    return;
+                }
+                ui.set_modal(0);
+                ui.set_field("".into());
+                if mode == 1 && !demo {
+                    self.create_folder(value);
+                    return;
+                }
+                if !demo {
+                    return;
+                }
+                match mode {
+                    1 => {
+                        self.rows.push(FileRow {
+                            id: format!("example:{}", self.rows.row_count()).into(),
+                            name: value.clone().into(),
+                            locator: value.into(),
+                            kind: "folder".into(),
+                            is_folder: true,
+                            description: "文件夹".into(),
+                            size: "—".into(),
+                            tag: -1,
+                            ..Default::default()
+                        });
+                    }
+                    4 => {
+                        let kept = self.rows.iter().filter(|r| !r.selected).collect::<Vec<_>>();
+                        self.rows.set_vec(kept);
+                        self.command("clear");
+                    }
+                    2 | 3 | 5 => {
+                        let q = if mode == 5 { 0 } else { mode };
+                        self.tasks.borrow_mut().push(Task::example(
+                            q,
+                            &value,
+                            "示例任务",
+                            "等待处理",
+                            if q == 3 { "share" } else { "paused" },
+                            0.,
+                        ));
+                        ui.set_queue((q - 1).max(0));
+                        self.navigate(if q == 0 { 4 } else { 5 });
+                    }
+                    _ => (),
+                }
+            }
+            "download" | "upload" | "encrypt" | "share" if demo => {
+                let q = match key {
+                    "download" => 0,
+                    "share" => 3,
+                    _ => 1,
+                };
+                let mut added = false;
+                for entry in self
+                    .rows
+                    .iter()
+                    .filter(|e| e.selected || ui.get_count() == 0 && e.id == ui.get_current().id)
+                {
+                    self.tasks.borrow_mut().push(Task::example(
+                        q,
+                        &entry.name,
+                        "示例任务",
+                        &entry.size,
+                        if q == 3 { "share" } else { "paused" },
+                        0.,
+                    ));
+                    added = true;
+                }
+                if !added {
+                    self.notify("请先选择文件");
+                    return;
+                }
+                ui.set_queue((q - 1).max(0));
+                self.navigate(if q == 0 { 4 } else { 5 });
+            }
+            _ => self.notify(if demo {
+                "示例模式不会修改真实文件"
+            } else {
+                "此操作尚未接入真实任务引擎"
+            }),
+        }
+    }
+
+    fn create_folder(self: &Rc<Self>, name: String) {
+        let w = self.window.unwrap();
+        let page = w.global::<Ui>().get_page();
+        let folder = self.history.borrow().last().and_then(|v| v.1.clone());
+        let index = self.active.get();
+        let work = if page == 3 {
+            let path = folder
+                .clone()
+                .map(PathBuf::from)
+                .unwrap_or_else(|| self.local.borrow().clone())
+                .join(&name);
+            self.io
+                .spawn_blocking(move || std::fs::create_dir(path).is_ok())
+        } else if page == 0 {
+            let Some(drive) = self.accounts.borrow().get(index).map(|a| a.drive.clone()) else {
+                return;
+            };
+            let parent = folder.clone().unwrap_or_else(|| "/".into());
+            self.io
+                .spawn(async move { drive.create_folder(&parent, &name).await.is_ok() })
+        } else {
+            return;
+        };
+        let weak = Rc::downgrade(self);
+        slint::spawn_local(async move {
+            let ok = matches!(work.await, Ok(true));
+            let Some(c) = weak.upgrade() else { return };
+            let Some(w) = c.window.upgrade() else { return };
+            if page == w.global::<Ui>().get_page()
+                && c.active.get() == index
+                && folder == c.history.borrow().last().and_then(|v| v.1.clone())
+                && ok
+            {
+                c.command("refresh");
+            }
+            c.notify(if ok {
+                "已新建文件夹"
+            } else {
+                "新建失败，文件夹可能已经存在"
+            });
+        })
+        .unwrap();
+    }
+}

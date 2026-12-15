@@ -19,6 +19,7 @@ impl Drive for ExampleDrive {
             };
             Ok(Page {
                 entries: vec![Entry {
+                    modified: None,
                     id: u64::MAX.to_string(),
                     name: "文件".into(),
                     kind,
@@ -83,4 +84,52 @@ fn headless_window_routes_navigation_and_clears_the_list_on_sign_out() {
     controller.select(None);
     assert!(!window.get_connected());
     assert_eq!(window.get_files().row_count(), 0);
+
+    let ui = window.global::<Ui>();
+    ui.invoke_command("demo".into());
+    slint::run_event_loop_until_quit().unwrap();
+    assert_eq!(ui.get_count(), 2);
+    let rows = window.get_files().row_count();
+    let first = window.get_files().row_data(0).unwrap().name;
+    ui.invoke_select(0, false, false, false);
+    ui.invoke_select(2, true, false, false);
+    assert_eq!(ui.get_count(), 2);
+    ui.invoke_select(4, false, true, false);
+    assert_eq!(ui.get_count(), 3);
+    ui.invoke_command("invert".into());
+    assert_eq!(ui.get_count() as usize, rows - 3);
+    ui.invoke_command("all".into());
+    assert_eq!(ui.get_count() as usize, rows);
+    ui.invoke_command("clear".into());
+    assert_eq!(ui.get_count(), 0);
+
+    for idx in [1, 2, 3] {
+        ui.invoke_navigate(idx);
+        slint::run_event_loop_until_quit().unwrap();
+        assert_ne!(window.get_files().row_data(0).unwrap().name, first);
+        assert_eq!(ui.get_count(), 0);
+    }
+    ui.invoke_navigate(4);
+    assert_eq!(window.get_files().row_count(), 0);
+    let download = ui.get_jobs().row_data(0).unwrap().name;
+    ui.invoke_command("pause".into());
+    assert_eq!(ui.get_speed(), "0 B/s");
+    ui.invoke_navigate(5);
+    let mut seen = HashSet::from([download.to_string()]);
+    for queue in 0..3 {
+        ui.set_queue(queue);
+        ui.invoke_command("queue".into());
+        assert!(seen.insert(ui.get_jobs().row_data(0).unwrap().name.to_string()));
+    }
+    ui.invoke_navigate(7);
+    ui.invoke_step(0, 100);
+    ui.invoke_step(1, -100);
+    assert_eq!(ui.get_steps().row_data(0), Some(16));
+    assert_eq!(ui.get_steps().row_data(1), Some(1));
+    ui.invoke_command("login".into());
+    assert!(ui.get_login());
+    assert!(!ui.get_verifying());
+    assert_eq!(ui.get_qr_state(), 4);
+    ui.invoke_command("escape".into());
+    assert!(!ui.get_login());
 }

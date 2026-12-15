@@ -1,0 +1,128 @@
+import { AboutSlint } from "std-widgets.slint";
+import { CirroTheme as T } from "@theme";
+import { Ui } from "state.slint";
+import { Label, Note, Card, Icon, Input, Pill, Segments, Line } from "controls.slint";
+
+export component Login inherits Rectangle {
+    if T.mac: TouchArea { pointer-event(e) => { if e.kind == PointerEventKind.down { Ui.window-action("drag"); } } }
+    if T.mac: Pill { x: 16px; y: 12px; label: "关闭窗口"; clicked => { Ui.window-action("close"); } }
+    if !Ui.locked: Pill { x: root.width - self.width - 22px; y: 12px; label: "返回主界面"; action: "escape"; }
+    Card {
+        width: 502px; height: 506px;
+        background: T.surface.with-alpha(0.91); border-radius: T.panel-radius;
+        drop-shadow-color: #1830381e; drop-shadow-blur: 28px; drop-shadow-offset-y: 9px;
+        Image { y: 18px; width: 78px; height: 78px; source: @image-url("../assets/cirroport.png"); }
+        Label { y: 100px; width: parent.width; height: 28px; horizontal-alignment: center; text: Ui.locked ? "解锁 CirroPort" : Ui.configure-lock ? "设置访问密码" : "登录或添加百度网盘账号"; font-size: 19px; font-weight: 700; }
+        Note { y: 134px; width: parent.width; height: 21px; horizontal-alignment: center;
+            text: Ui.auth == 2 ? "访问密码仅在本次会话内有效" : "已有账号保持在线，新增账号仅在本次会话内保留"; }
+        if !Ui.locked: Segments { y: 167px; width: 420px; options: ["扫码登录","Cookie 登录","访问密码 / TOTP"]; current: Ui.auth;
+            pick(i) => { if i != Ui.auth { Ui.command(["qr","cookie","auth-lock"][i]); } }
+        }
+        if Ui.auth == 0: Rectangle {
+            y: 217px; height: 253px;
+            Rectangle {
+                y: 0; width: 160px; height: 160px; background: T.card; border-radius: 12px;
+                if Ui.qr-state == 1: Image { source: Ui.qr; width: 150px; height: 150px; image-fit: contain; }
+                if Ui.qr-state != 1: VerticalLayout {
+                    alignment: center; spacing: 10px;
+                    Label { horizontal-alignment: center; font-weight: 600; text: ["正在获取二维码","","扫码成功","二维码已过期","示例模式"][Ui.qr-state]; }
+                    if Ui.qr-state == 2: Note { text: "请在手机端确认"; horizontal-alignment: center; }
+                    if Ui.qr-state == 3: HorizontalLayout { alignment: center; Pill { label: "刷新二维码"; action: "refresh-qr"; } }
+                    if Ui.demo: HorizontalLayout { alignment: center; Pill { label: "退出示例"; action: "demo"; } }
+                }
+            }
+            Label { y: 171px; height: 19px; width: parent.width; horizontal-alignment: center; text: "使用百度网盘 App 扫一扫"; }
+            Note { y: 199px; width: parent.width; height: 18px; horizontal-alignment: center; text: "扫码后保持手机 App 打开，待出现“扫码成功”后再确认。"; }
+        }
+        if Ui.auth == 1: VerticalLayout {
+            x: 42px; width: 418px; y: 235px; height: 202px; spacing: 16px; alignment: start;
+            Label { text: "完整 Cookie 或 BDUSS 凭证"; font-weight: 600; }
+            Input { hint: "仅用于本次登录"; secret: true; value <=> Ui.cookie; accepted => { if !Ui.verifying { Ui.command("cookie"); } } }
+            Pill { label: Ui.verifying ? "校验中…" : "校验并登录"; primary: true; width: 418px; height: 38px; action: "cookie"; enabled: !Ui.verifying && !Ui.demo; }
+        }
+        if Ui.auth == 2: VerticalLayout {
+            x: 42px; width: 418px; y: Ui.locked ? 185px : 216px; height: 244px; spacing: 9px; alignment: start;
+            Input { hint: Ui.configure-lock ? "设置至少 8 位的访问密码" : "应用访问密码"; secret: true; value <=> Ui.password; accepted => { Ui.command("unlock"); } }
+            if Ui.configure-lock: Rectangle {
+                height: 96px;
+                Image { x: 0px; width: 94px; height: 94px; source: Ui.qr; image-fit: contain; }
+                Note { x: 106px; text: "可选 · 用动态口令应用扫码并输入验证码"; }
+            }
+            if Ui.configure-lock || Ui.require-totp: Input { hint: "6 位 TOTP 动态验证码"; value <=> Ui.code; accepted => { Ui.command("unlock"); } }
+            Pill { width: 418px; height: 36px; primary: true; enabled: !Ui.verifying; label: Ui.configure-lock ? "确认设置" : "验证并进入"; action: "unlock"; }
+        }
+        Note { y: 467px; height: 22px; width: parent.width; horizontal-alignment: center; text: Ui.auth-note; color: T.danger; }
+    }
+}
+component MenuItem inherits Rectangle {
+    in property <string> label;
+    in property <string> action;
+    in property <bool> active;
+    callback clicked();
+    height: 34px; border-radius: 9px;
+    background: tap.has-hover || active ? T.soft : transparent;
+    Label { x: 12px; width: parent.width - 28px; text: root.label; color: root.active || tap.has-hover ? T.accent : T.ink; }
+    if active: Icon { x: parent.width - 26px; source: @image-url("../assets/icons/check.svg"); ink: T.accent; }
+    tap := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); if root.action != "" { Ui.command(root.action); } } }
+}
+export component Overlay inherits Rectangle {
+    background: Ui.modal != 0 || Ui.overlay == 5 ? #0c1b293f : transparent;
+    TouchArea { clicked => { Ui.command("escape"); } }
+    if Ui.modal > 0: Card {
+        width: 420px; height: Ui.modal == 4 ? 145px : 202px; background: T.float-bg;
+        VerticalLayout {
+            padding: 24px; spacing: 16px;
+            Label { text: Ui.modal-title; font-weight: 700; font-size: 16px; }
+            if Ui.modal != 4: Input { value <=> Ui.field; hint: Ui.modal == 1 ? "文件夹名称" : "粘贴链接或输入任务名称"; accepted => { Ui.command("confirm"); } }
+            HorizontalLayout { alignment: end; spacing: 8px;
+                Pill { label: "取消"; action: "escape"; }
+                Pill { label: "确认"; primary: true; action: "confirm"; }
+            }
+        }
+    }
+    if Ui.overlay != 0: Card {
+        x: Ui.overlay == 5 ? (root.width - self.width)/2 : root.width - self.width - (Ui.overlay == 1 && !T.mac ? 134px : 28px);
+        y: Ui.overlay == 4 ? root.height - 210px : Ui.overlay == 5 ? (root.height - self.height)/2 : Ui.overlay == 2 ? 100px : T.mac ? 59px : 43px;
+        width: Ui.overlay == 3 || Ui.overlay == 5 ? 340px : 228px;
+        height: column.preferred-height; background: T.float-bg; border-radius: 14px;
+        drop-shadow-color: #0b1b3030; drop-shadow-offset-y: 8px; drop-shadow-blur: 24px;
+        column := VerticalLayout {
+            padding: 10px; spacing: 4px;
+            if Ui.overlay == 1: VerticalLayout {
+                spacing: 2px;
+                for name[i] in Ui.accounts: MenuItem { label: name; active: name == Ui.username && !Ui.demo; clicked => { Ui.choose-account(i); } }
+                if !Ui.demo: MenuItem { label: "登录或添加账号"; action: "login"; }
+                if !Ui.demo && Ui.accounts.length > 0: MenuItem { label: "退出当前账号"; action: "logout"; }
+                MenuItem { label: Ui.demo ? "退出示例模式" : "体验示例"; action: "demo"; }
+                MenuItem { label: Ui.has-lock ? "锁定窗口" : "设置访问密码"; action: "lock"; }
+                MenuItem { label: "许可信息"; action: "about"; }
+                MenuItem { label: "退出 CirroPort"; clicked => { Ui.window-action("exit"); } }
+            }
+            if Ui.overlay == 2: VerticalLayout {
+                MenuItem { label: "刷新"; action: "refresh"; }
+                MenuItem { label: "全选"; action: "select-all"; }
+                MenuItem { label: "反选"; action: "invert"; }
+                if !Ui.demo: MenuItem { label: "登录或添加账号"; action: "login"; }
+            }
+            if Ui.overlay == 3: VerticalLayout {
+                padding: 10px; spacing: 13px;
+                Label { text: "CirroPort   后台传输"; font-weight: 700; }
+                Label { text: "↓ " + Ui.speed; font-size: 19px; color: T.accent; font-weight: 600; }
+                Note { text: Ui.demo ? "4K_Master_Demo_2026.mkv · 74%" : "暂无后台传输"; }
+                HorizontalLayout { spacing: 8px; alignment: end;
+                    Pill { label: "查看下载"; clicked => { Ui.navigate(4); } }
+                    Pill { label: "收起"; action: "escape"; }
+                }
+            }
+            if Ui.overlay == 4: VerticalLayout {
+                for text[i] in ["每 1 小时","每 6 小时","每 12 小时","每日 02:00"]: MenuItem {
+                    label: text; active: Ui.interval == i; clicked => { Ui.interval = i; Ui.overlay = 0; }
+                }
+            }
+            if Ui.overlay == 5: VerticalLayout {
+                AboutSlint { height: 190px; }
+                Pill { label: "关闭"; action: "escape"; width: 310px; }
+            }
+        }
+    }
+}

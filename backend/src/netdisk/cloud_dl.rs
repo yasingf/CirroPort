@@ -223,9 +223,7 @@ pub struct AddTaskRequest {
     /// - `req.uid = Some(uid)` 且 `uid != active_uid` → 返回 400
     /// - `req.uid = Some(active_uid)` → 等价于 None，被允许
     ///
-    /// 即字段保留只是为了向后兼容（前端旧版本可能仍在传），**新代码不应再发送
-    /// 该字段**。前端类型已移除（见 `frontend/src/api/cloudDl.ts`）。
-    /// 加 `alias = "owner_uid"` 兼容历史前端的 `owner_uid` 字段名。
+    /// 保留此字段和 `owner_uid` 别名以兼容历史数据。新任务使用当前账号。
     #[serde(default, alias = "owner_uid")]
     pub uid: Option<u64>,
 }

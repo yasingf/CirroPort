@@ -11,10 +11,13 @@ export global Ui {
     // 0..2 providers, 3 local, 4 downloads, 5 uploads, 6 backup, 7 settings
     in-out property <int> page;
     in-out property <bool> demo;
+    in-out property <string> version;
+    in-out property <string> shortcut: "Ctrl K";
+    in-out property <bool> tray;
     in-out property <bool> login;
     in-out property <bool> inspector: true;
     in-out property <bool> sidebar: true;
-    in-out property <bool> file-page: page < 4;
+    out property <bool> file-page: page < 4;
     in-out property <int> tag: -1;
     in-out property <int> view;
     in-out property <int> modal;
@@ -25,6 +28,7 @@ export global Ui {
     in-out property <int> overlay;
     in-out property <string> query;
     in-out property <string> toast;
+    in-out property <string> initial: "C";
     in-out property <string> username: "登录";
     in-out property <[string]> accounts;
     in-out property <string> quota: "未登录";
@@ -45,7 +49,8 @@ export global Ui {
     in-out property <string> download-count;
     in-out property <string> upload-count;
     in-out property <bool> paused;
-    in-out property <bool> backup-enabled: true;
+    in-out property <bool> backup-enabled;
+    in-out property <string> task-input;
     in-out property <string> backup-source;
     in-out property <string> last-run;
     in-out property <string> path;
@@ -63,7 +68,10 @@ export global Ui {
     in-out property <string> password;
     in-out property <string> code;
     in-out property <bool> locked;
-    in-out property <string> heading: ["百度网盘","夸克网盘","123云盘","本地文件","下载中","上传与离线","自动备份","系统设置"][page];
+    in-out property <bool> has-lock;
+    in-out property <bool> configure-lock;
+    in-out property <bool> require-totp;
+    out property <string> heading: ["百度网盘","夸克网盘","123云盘","本地文件","下载中","上传与离线","自动备份","系统设置"][page];
     in-out property <[string]> groups: ["外观与通用","账号与配额","下载与上传","安全与加密","自动备份","网络与关于"];
     out property <string> subtitle: page == 7 ? "设置 / " + groups[settings] : page == 6 ? "备份任务与执行记录" : page == 5 ? ["上传队列","离线下载","转存与分享"][queue] : page == 4 ? "传输 / 下载任务" : folder;
     callback command(string);

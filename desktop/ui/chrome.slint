@@ -1,0 +1,167 @@
+import { CirroTheme as T } from "@theme";
+import { Ui } from "state.slint";
+import { Label, Note, Icon, Pill, Input, Meter, Segments, Line } from "controls.slint";
+import { ScrollView } from "std-widgets.slint";
+
+component Section inherits Note {
+    x: 18px; height: 20px; color: T.aux; font-weight: 650;
+}
+component NavRow inherits Rectangle {
+    in property <int> idx;
+    in property <image> glyph;
+    in property <string> label;
+    in property <string> badge;
+    property <bool> chosen: idx == Ui.page && Ui.tag < 0;
+    x: 9px; height: 30px; border-radius: 9px;
+    background: chosen && !T.mac ? T.soft : touch.has-hover ? T.hover : transparent;
+    border-width: chosen && !T.mac ? 1px : 0px; border-color: T.rim;
+    Icon { x: 12px; source: root.glyph; ink: root.chosen ? T.accent : T.aux; width: 17px; height: 17px; }
+    Label { x: 37px; text: root.label; font-weight: root.chosen ? 650 : 450; color: root.chosen ? T.accent : T.aux; }
+    Note { x: parent.width - 58px; width: 47px; horizontal-alignment: right; text: root.badge; color: root.chosen ? T.accent : T.secondary; }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { Ui.navigate(root.idx); } }
+}
+component MacButtons inherits Rectangle {
+    height: 38px;
+    for col[i] in [#ff5f57,#ffbd2e,#28c840] : Rectangle {
+        x: 17px + 20px * i; width: 12px; height: 12px; border-radius: 999px; background: col;
+        if mouse.has-hover: Note { text: ["×","−","+"][i]; horizontal-alignment: center; color: #262a30; }
+        mouse := TouchArea { clicked => { Ui.window-action(["close","min","max"][i]); } }
+    }
+    Pill { x: parent.width - 44px; plain: true; has-icon: true; glyph: @image-url("../assets/icons/panel.svg"); clicked => { Ui.sidebar = !Ui.sidebar; } }
+}
+export component Sidebar inherits Rectangle {
+    border-radius: T.panel-radius;
+    background: T.mac ? @linear-gradient(150deg, T.dark ? #334247cd : #ffffffcf, T.card) : T.dark ? #1a2d3466 : #ffffff50;
+    border-color: T.stroke; border-width: 1px;
+    drop-shadow-color: T.mac ? #0524341e : transparent;
+    drop-shadow-offset-y: 4px; drop-shadow-blur: 12px;
+    if T.mac: Rectangle { x: 2px; y: 2px; width: parent.width - 4px; height: parent.height - 4px; border-radius: 12px; border-width: 1px; border-color: T.stroke.with-alpha(0.42); }
+    if T.mac: MacButtons { y: 6px; }
+    holder := Rectangle {
+        y: T.mac ? 54px : 10px; height: root.height - self.y - 84px;
+        ScrollView {
+            horizontal-scrollbar-policy: always-off;
+            content-height: 444px;
+            content-width: self.visible-width;
+            Rectangle {
+                width: holder.width; height: 444px;
+                Rectangle {
+                    x: 9px; y: (Ui.tag >= 0 ? 348px + Ui.tag * 32px : [20px,52px,84px,142px,200px,232px,290px,0px][Ui.page]) + (T.mac ? 0px : 7px);
+                    width: T.mac ? parent.width - 18px : 3px; height: T.mac ? 30px : 16px;
+                    border-radius: T.mac ? 9px : 3px;
+                    background: T.mac ? T.soft : T.accent;
+                    border-width: T.mac ? 1px : 0px; border-color: T.stroke;
+                    opacity: Ui.page == 7 ? 0 : 1;
+                    animate y { duration: T.reduce-motion ? 0ms : 420ms; easing: cubic-bezier(0.34,1.42,0.64,1); }
+                }
+                Section { y: 0px; text: "云端网盘"; }
+                for drive[i] in ["百度网盘","夸克网盘","123云盘"]: NavRow {
+                    width: parent.width - 18px; y: 20px + i*32px; idx: i; label: drive;
+                    badge: Ui.demo ? ["SVIP","6 TB","2 TB"][i] : i == 0 ? (Ui.accounts.length > 0 ? "在线" : "") : "未接入";
+                    glyph: i == 0 ? @image-url("../assets/icons/baidu.svg") : i == 1 ? @image-url("../assets/icons/quark.svg") : @image-url("../assets/icons/pan.svg");
+                }
+                Section { y: 122px; text: "本机"; }
+                NavRow { width: parent.width - 18px; y: 142px; idx: 3; label: "本地文件"; glyph: @image-url("../assets/icons/local.svg"); }
+                Section { y: 180px; text: "传输"; }
+                NavRow { width: parent.width - 18px; y: 200px; idx: 4; label: "下载中"; badge: Ui.download-count; glyph: @image-url("../assets/icons/download.svg"); }
+                NavRow { width: parent.width - 18px; y: 232px; idx: 5; label: "上传与离线"; badge: Ui.upload-count; glyph: @image-url("../assets/icons/upload.svg"); }
+                Section { y: 270px; text: "自动化"; }
+                NavRow { width: parent.width - 18px; y: 290px; idx: 6; label: "自动备份"; glyph: @image-url("../assets/icons/sync.svg"); }
+                Section { y: 328px; text: "标签"; }
+                for tag[i] in ["已加密", "自动同步", "秒传加速"]: Rectangle {
+                    x: 9px; y: 348px + i*32px; height: 30px; width: parent.width - 18px;
+                    border-radius: 9px; background: i == Ui.tag ? T.soft : tap.has-hover ? T.hover : transparent;
+                    Rectangle { x: 12px; width: 8px; height: 8px; border-radius: 999px; background: i == 0 ? T.deep : i == 1 ? T.primary : T.bright; }
+                    Label { x: 30px; text: tag; color: i == Ui.tag ? T.accent : T.aux; }
+                    tap := TouchArea { mouse-cursor: pointer; clicked => { Ui.navigate(i + 8); } }
+                }
+            }
+        }
+    }
+    Rectangle {
+        x: 17px; y: root.height - 84px; height: 80px; width: root.width - 34px;
+        Line { y: 0; }
+        Note { x: 0px; y: 12px; height: 20px; text: "云端容量"; }
+        Note { y: 12px; height: 20px; width: parent.width; horizontal-alignment: right; color: T.ink; text: Ui.quota; }
+        Meter { y: 34px; amount: Ui.capacity; }
+        Rectangle { x: 0; y: 57px; width: 7px; height: 7px; border-radius: 999px; background: T.primary; }
+        Note { x: 14px; y: 50px; height: 21px; text: Ui.demo ? "示例 · " + ["直连","跟随系统","SOCKS5"][Ui.network] : "系统网络"; }
+        Pill { x: parent.width - 30px; y: 45px; plain: true; active: Ui.page == 7; has-icon: true; glyph: @image-url("../assets/icons/settings.svg"); clicked => { Ui.navigate(7); } }
+    }
+}
+
+component Account inherits Rectangle {
+    width: 126px; height: 31px; border-radius: 999px;
+    background: click.has-hover ? T.soft : T.card; border-width: 1px; border-color: T.stroke;
+    Rectangle {
+        x: 5px; width: 22px; height: 22px; border-radius: 999px;
+        background: @linear-gradient(130deg,T.bright,T.primary);
+        Label { text: Ui.initial; horizontal-alignment: center; font-weight: 700; font-size: 11px; color: white; }
+    }
+    Label { x: 34px; width: parent.width - 55px; text: Ui.username; font-size: 11px; font-weight: 600; }
+    Icon { x: parent.width - 18px; width: 11px; height: 11px; source: @image-url("../assets/icons/down.svg"); }
+    click := TouchArea { mouse-cursor: pointer; clicked => { Ui.overlay = Ui.overlay == 1 ? 0 : 1; } }
+}
+component Speed inherits Rectangle {
+    width: 102px; height: 31px;
+    Icon { source: @image-url("../assets/icons/download.svg"); x: 5px; width: 14px; height: 14px; ink: T.accent; }
+    Label { x: 23px; text: Ui.speed; font-size: 11px; color: speed-click.has-hover ? T.accent : T.ink; font-weight: 550; }
+    speed-click := TouchArea { mouse-cursor: pointer; clicked => { Ui.command("flyout"); } }
+}
+component Search inherits Input {
+    search: true;
+    value <=> Ui.query;
+    hint: T.mac ? "搜索" : "搜索文件、加密备份、任务…";
+    edited(value) => { Ui.search(value); }
+}
+export component TitleBar inherits Rectangle {
+    height: 46px;
+    public function focus-search() { search.focus-input(); }
+    TouchArea { pointer-event(e) => { if e.kind == PointerEventKind.down && e.button == PointerEventButton.left { Ui.window-action("drag"); } } double-clicked => { Ui.window-action("max"); } }
+    Image { x: 16px; width: 25px; height: 25px; source: @image-url("../assets/cirroport.png"); }
+    Label { x: 49px; text: "CirroPort"; font-weight: 700; font-size: 14px; }
+    if Ui.demo: Note { text: "示例"; x: 123px; color: T.accent; }
+    search := Search { x: min((parent.width - self.width)/2, parent.width - self.width - 394px); width: min(380px,parent.width - 580px); visible: !Ui.login && Ui.page < 6; }
+    if !Ui.login: Speed { x: parent.width - 380px; }
+    if !Ui.login: Account { x: parent.width - 274px; }
+    for action[i] in ["min","max","close"]: Pill {
+        x: root.width - 126px + 42px*i; plain: true; has-icon: true;
+        glyph: i == 0 ? @image-url("../assets/icons/min.svg") : i == 1 ? @image-url("../assets/icons/max.svg") : @image-url("../assets/icons/close.svg");
+        clicked => { Ui.window-action(action); }
+    }
+}
+export component ToolBar inherits Rectangle {
+    height: T.mac ? 62px : 56px;
+    public function focus-search() { search.focus-input(); }
+    if T.mac: TouchArea { pointer-event(e) => { if e.kind == PointerEventKind.down { Ui.window-action("drag"); } } double-clicked => { Ui.window-action("max"); } }
+    if T.mac && !Ui.sidebar: MacButtons { width: 119px; }
+    property <length> left: T.mac && !Ui.sidebar ? 123px : 18px;
+    if Ui.has-parent && Ui.file-page: Pill { x: root.left; has-icon: true; glyph: @image-url("../assets/icons/back.svg"); action: "up"; }
+    Rectangle {
+        x: root.left + (Ui.has-parent && Ui.file-page ? 40px : 0px);
+        width: max(60px,(search.visible ? search.x : tools.x) - self.x - 8px); height: 36px;
+        Label { y: 0; height: 20px; width: parent.width; text: Ui.heading; font-size: 15px; font-weight: 700; }
+        Note { y: 20px; height: 16px; width: parent.width; text: Ui.subtitle; }
+    }
+    search := Search { visible: T.mac && Ui.page < 6 && (Ui.page != 3 || root.width > 910px); width: clamp(root.width - tools.width - root.left - 206px,108px,224px); x: tools.x - self.width - 8px; }
+    tools := HorizontalLayout {
+        x: root.width - self.width - 18px; width: self.preferred-width; height: 32px; spacing: 6px;
+        if Ui.file-page && (Ui.page != 3 || root.width > 870px): Segments { width: 101px; icons: true; options: ["列表","网格","分栏"]; current: Ui.view; pick(i) => { Ui.view = i; } }
+        if Ui.file-page: Pill { label: Ui.page == 3 ? "上传到网盘" : "上传"; primary: true; action: "upload"; }
+        if Ui.file-page && (!T.mac || Ui.page == 3): Pill { label: Ui.page == 3 ? "新建文件夹" : "新建"; action: "new"; }
+        if Ui.page == 3: Pill { label: T.mac ? "在访达中显示" : "打开所在目录"; action: "reveal"; }
+        if Ui.page == 3 && !Ui.demo: Pill { has-icon: true; plain: true; glyph: @image-url("../assets/icons/folder.svg"); action: "local-dir"; }
+        if Ui.page < 3 && !T.mac: Pill { has-icon: true; glyph: @image-url("../assets/icons/more.svg"); clicked => { Ui.overlay = 2; } }
+        if Ui.file-page: Pill { active: Ui.inspector; label: T.mac ? "" : "详情"; has-icon: true; glyph: @image-url("../assets/icons/panel.svg"); clicked => { Ui.inspector = !Ui.inspector; } }
+        if Ui.page == 4: Pill { label: "新建下载"; primary: true; action: "new-download"; }
+        if Ui.page == 5: Pill { label: "上传文件"; primary: true; action: "upload"; }
+        if Ui.page == 5: Pill { label: "新建离线任务"; action: "offline"; }
+        if Ui.page == 4 || Ui.page == 5: Pill { label: Ui.paused ? "全部继续" : "全部暂停"; action: "pause"; }
+        if Ui.page == 4: Pill { label: "清除已完成"; action: "clear-jobs"; }
+        if Ui.page == 6: Pill { label: "新建同步任务"; primary: true; action: "backup"; }
+        if Ui.page == 6: Pill { label: "立即扫描"; action: "scan"; }
+        if Ui.page == 7: Pill { label: "恢复推荐配置"; action: "reset"; }
+        if Ui.page == 7: Pill { label: "保存设置"; primary: true; action: "save"; }
+        if T.mac && Ui.page < 7: Account { }
+    }
+}

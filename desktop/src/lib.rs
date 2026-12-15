@@ -1,6 +1,15 @@
 //! Native entry point. Slint owns the main thread; network tasks run on Tokio.
 
-use std::cell::RefCell;
+mod actions;
+mod drives;
+mod platform;
+mod preferences;
+mod session;
+mod transfer;
+
+use std::cell::{Cell, RefCell};
+use std::collections::HashSet;
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -19,7 +28,38 @@ pub fn run(drive: Option<Arc<dyn Drive>>) -> Result<(), Box<dyn std::error::Erro
         .enable_all()
         .build()?;
     let controller = Controller::bind(&window, runtime.handle().clone());
-    controller.select(drive);
+    let args: Vec<_> = std::env::args().collect();
+    let ui = window.global::<Ui>();
+    let t = window.global::<CirroTheme>();
+    t.set_mac(cfg!(target_os = "macos") || args.iter().any(|s| s == "--preview-macos"));
+    ui.set_version(env!("CARGO_PKG_VERSION").into());
+    if t.get_mac() {
+        ui.set_shortcut(
+            if cfg!(target_os = "macos") {
+                "⌘ K"
+            } else {
+                "Cmd K"
+            }
+            .into(),
+        );
+    }
+    ui.set_demo(drive.is_none() && args.iter().any(|s| s == "--demo"));
+    if ui.get_demo() {
+        preferences::reset(&window);
+    } else {
+        preferences::load(&window);
+    }
+    if drive.is_some() {
+        controller.select(drive);
+    } else {
+        controller.navigate(0);
+    }
+    controller.reset_tasks();
+    platform::configure(&window);
+    #[cfg(debug_assertions)]
+    if let Ok(dir) = std::env::var("CIRROPORT_CAPTURE") {
+        platform::capture(&window, dir);
+    }
     let result = window.run();
     controller.cancel();
     runtime.shutdown_background();
@@ -32,6 +72,18 @@ struct Controller {
     rows: Rc<VecModel<FileRow>>,
     io: Handle,
     running: RefCell<Option<AbortHandle>>,
+    selected: RefCell<HashSet<String>>,
+    anchor: Cell<Option<usize>>,
+    history: RefCell<Vec<(String, Option<String>)>>,
+    accounts: RefCell<Vec<session::Account>>,
+    active: Cell<usize>,
+    auth_job: RefCell<Option<AbortHandle>>,
+    auth_gen: Cell<u64>,
+    lock: RefCell<session::Lock>,
+    tasks: RefCell<Vec<transfer::Task>>,
+    local: RefCell<PathBuf>,
+    toast: slint::Timer,
+    initial_selection: Cell<bool>,
 }
 
 impl Controller {
@@ -42,6 +94,18 @@ impl Controller {
             rows: Rc::new(VecModel::default()),
             io,
             running: RefCell::default(),
+            selected: Default::default(),
+            anchor: Default::default(),
+            history: Default::default(),
+            accounts: Default::default(),
+            active: Default::default(),
+            auth_job: Default::default(),
+            auth_gen: Default::default(),
+            lock: Default::default(),
+            tasks: Default::default(),
+            local: RefCell::new(drives::home()),
+            toast: Default::default(),
+            initial_selection: Default::default(),
         });
         window.set_files(controller.rows.clone().into());
 
@@ -56,6 +120,7 @@ impl Controller {
                 next.start(request);
             }
         });
+        controller.bind_actions(window);
         controller
     }
 
@@ -71,6 +136,8 @@ impl Controller {
 
     fn replace(self: &Rc<Self>, request: Option<Request>) {
         self.cancel();
+        self.selected.borrow_mut().clear();
+        self.anchor.set(None);
         self.rows.set_vec(Vec::new());
         match request {
             Some(request) => self.start(request),
@@ -125,10 +192,14 @@ impl Controller {
             }
             .into(),
         );
-        for entry in &browser.entries()[self.rows.row_count()..] {
-            self.rows.push(FileRow::from(entry));
+        if !browser.loading() && self.initial_selection.replace(false) {
+            self.selected
+                .borrow_mut()
+                .extend(browser.entries().iter().take(2).map(|e| e.id.clone()));
         }
         window.set_busy(browser.loading());
+        drop(browser);
+        self.filter();
     }
 }
 

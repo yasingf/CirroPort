@@ -23,6 +23,7 @@ pub enum ItemKind {
 pub struct Entry {
     pub id: String,
     pub name: String,
+    pub modified: Option<i64>,
     pub kind: ItemKind,
 }
 

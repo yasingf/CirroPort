@@ -773,6 +773,7 @@ dependencies = [
  "chrono",
  "cirroport-baidu",
  "cirroport-core",
+ "cirroport-engine",
  "i-slint-backend-testing",
  "image 0.24.9",
  "raw-window-handle",

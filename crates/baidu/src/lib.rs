@@ -4,6 +4,8 @@ use cirroport_core::{Directory, Drive, Entry, ItemKind, ListError, Listing, Page
 use cirroport_engine::{FileItem, NetdiskClient};
 use std::sync::Arc;
 
+pub use cirroport_engine::auth::{CookieLoginAuth, QRCodeAuth, QRCodeStatus, UserAuth};
+
 pub const PROVIDER_NAME: &str = "百度网盘";
 const PAGE_SIZE: u32 = 100;
 
@@ -12,6 +14,29 @@ pub struct BaiduDrive {
 }
 
 impl BaiduDrive {
+    pub fn from_session(user: UserAuth) -> Result<Self, ListError> {
+        NetdiskClient::new(user)
+            .map(Arc::new)
+            .map(Self::new)
+            .map_err(|_| ListError::Unavailable)
+    }
+
+    pub async fn create_folder(&self, parent: &str, name: &str) -> Result<(), ListError> {
+        if !parent.starts_with('/')
+            || name.is_empty()
+            || matches!(name, "." | "..")
+            || name.contains(['/', '\\', '\0'])
+        {
+            return Err(ListError::InvalidLocation);
+        }
+        let path = format!("{}/{}", parent.trim_end_matches('/'), name);
+        self.client
+            .create_folder(&path)
+            .await
+            .map(|_| ())
+            .map_err(|_| ListError::Unavailable)
+    }
+
     pub fn new(client: Arc<NetdiskClient>) -> Self {
         Self { client }
     }
@@ -69,6 +94,7 @@ fn map_page(items: Vec<FileItem>, page: u32) -> Page {
             Entry {
                 id: item.fs_id.to_string(),
                 name: item.server_filename,
+                modified: Some(item.server_mtime),
                 kind,
             }
         })

@@ -1111,8 +1111,8 @@ impl TaskEvent {
 
     /// 节流细分键：同一个 `task_id` 下需要**各自独立节流**的子项标识。
     ///
-    /// 本地事件 的待发送队列是 `throttle_key -> PendingEvent` 的 **Map**，同键后到的
-    /// 事件会**覆盖**先到的（见 `websocket/manager.rs` 的 `get_throttle_key`）。
+    /// 本地事件的待发送队列是 `throttle_key -> PendingEvent` 的 **Map**，同键后到的
+    /// 事件会**覆盖**先到的（见 `runtime/dispatch/manager.rs` 的 `get_throttle_key`）。
     /// 而 `TaskEvent::task_id()` 对分享同步返回的是 **subscription_id** ——
     /// 于是一次广播里那一订阅的所有子任务行（转存段、文件夹、文件夹里的各个子文件）
     /// 共用同一个 key，一个 flush 窗口只有**最后一条**能活下来。

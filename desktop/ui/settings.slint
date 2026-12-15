@@ -1,0 +1,163 @@
+import { ScrollView } from "std-widgets.slint";
+import { CirroTheme as T } from "@theme";
+import { Ui } from "state.slint";
+import { Label, Note, Card, Line, Icon, GlassSwitch, Pill, Segments } from "controls.slint";
+
+component Setting inherits Rectangle {
+    in property <string> label;
+    in property <bool> last;
+    height: 60px;
+    Label { x: 18px; text: root.label; font-weight: 550; }
+    if !last: Line { x: 16px; width: root.width - 32px; y: root.height - 1px; }
+    @children
+}
+component SwitchRow inherits Setting {
+    in property <int> idx;
+    GlassSwitch {
+        x: root.width - 62px;
+        checked: Ui.switches[root.idx];
+        toggled => { Ui.toggle(root.idx); }
+    }
+}
+component Stepper inherits Setting {
+    in property <int> idx;
+    in property <string> suffix;
+    Rectangle {
+        x: root.width - 154px; width: 136px; height: 34px; border-radius: 999px; background: T.input; border-color: T.line; border-width: 1px;
+        Pill { x: 3px; height: 28px; label: ""; glyph: @image-url("../assets/icons/minus.svg"); has-icon: true; clicked => { Ui.step(root.idx,-1); } }
+        Label { x: 32px; width: 72px; text: Ui.steps[root.idx]+root.suffix; horizontal-alignment: center; color: T.accent; font-weight: 650; }
+        Pill { x: 105px; height: 28px; label: ""; glyph: @image-url("../assets/icons/plus.svg"); has-icon: true; clicked => { Ui.step(root.idx,1); } }
+    }
+}
+component GroupTitle inherits Label { x: 0px; font-size: 12px; color: T.secondary; font-weight: 650; height: 25px; }
+export component Settings inherits Rectangle {
+    Rectangle {
+        width: 180px; x: 12px;
+        Rectangle {
+            y: 12px + 40px*Ui.settings; height: 35px; border-radius: 9px;
+            background: T.soft; border-color: T.rim; border-width: 1px;
+            animate y { duration: T.spring; easing: cubic-bezier(0.22,1,0.36,1); }
+        }
+        for title[i] in Ui.groups: Rectangle {
+            height: 35px; y: 12px + i*40px; border-radius: 9px;
+            background: click.has-hover ? T.hover : transparent;
+            Icon {
+                x: 12px; ink: Ui.settings == i ? T.accent : T.secondary;
+                source: i == 0 ? @image-url("../assets/icons/monitor.svg") : i == 1 ? @image-url("../assets/icons/users.svg") : i == 2 ? @image-url("../assets/icons/transfer.svg") : i == 3 ? @image-url("../assets/icons/shield.svg") : i == 4 ? @image-url("../assets/icons/sync.svg") : @image-url("../assets/icons/world.svg");
+            }
+            Label { x: 39px; text: title; color: Ui.settings == i ? T.accent : T.ink; font-weight: Ui.settings == i ? 650 : 500; }
+            click := TouchArea { mouse-cursor: pointer; clicked => { Ui.settings = i; } }
+        }
+    }
+    Rectangle { x: 204px; width: 1px; background: T.line; }
+    ScrollView {
+        x: 222px; width: root.width - 239px; content-width: self.visible-width;
+        horizontal-scrollbar-policy: always-off; content-height: Ui.settings == 1 ? max(488px, 239px + 64px*Ui.accounts.length) : 488px;
+        if Ui.settings == 0: Rectangle {
+            width: root.width - 245px; height: 476px; y: 6px;
+            GroupTitle { y: 0; text: "外观与材质"; }
+            Card { y: 34px; height: T.mac ? 120px : 180px;
+                Setting { y: 0; label: "外观模式";
+                    Segments { width: 254px; x: parent.width - self.width - 18px; options: ["浅色","深色","跟随系统"]; current: T.appearance;
+                        pick(i) => { T.appearance = i; Ui.command("material"); } }
+                }
+                Setting { y: 60px; label: "主题色系"; last: T.mac;
+                    Segments { width: 304px; x: parent.width - self.width - 18px; options: ["海青","松绿","岚蓝","陶釉"]; current: T.palette-index; swatches: true;
+                        pick(i) => { T.palette-index = i; } }
+                }
+                if !T.mac: Setting { y: 120px; label: "窗口背景材质"; last: true;
+                    Segments { x: parent.width - self.width - 18px; width: 236px; options: ["Acrylic 通透","Mica 柔雾"]; current: T.material;
+                        pick(i) => { T.material = i; Ui.command("material"); } }
+                }
+            }
+            GroupTitle { y: T.mac ? 174px : 234px; text: "通用与偏好"; }
+            Card { y: T.mac ? 207px : 267px; height: 180px;
+                SwitchRow { y: 0px; label: T.mac ? "关闭窗口时保留菜单栏图标" : "关闭窗口时最小化到系统托盘"; idx: 0; }
+                SwitchRow { y: 60px; label: "记忆上次浏览的网盘目录"; idx: 1; }
+                SwitchRow { y: 120px; label: "高亮失效分享并隐藏无效操作"; idx: 2; last: true; }
+            }
+        }
+        if Ui.settings == 1: Rectangle {
+            width: root.width - 245px; height: 470px; y: 6px;
+            GroupTitle { y: 0; text: "多账号管理"; }
+            Pill { x: parent.width - self.width; y: 0; label: "＋ 添加账号"; action: "login"; }
+            Card { y: 44px; height: 64px * max(1, Ui.accounts.length);
+                if Ui.accounts.length == 0: Setting { label: Ui.demo ? "Yasin_Main · SVIP" : "暂无已登录账号"; last: true; Note { width: parent.width - 18px; horizontal-alignment: right; text: Ui.quota; } }
+                for account[i] in Ui.accounts: Setting {
+                    y: i*64px; label: account; last: i == Ui.accounts.length - 1;
+                    Pill { x: parent.width - self.width - 18px; label: Ui.username == account ? "当前使用" : "切换"; active: Ui.username == account; clicked => { Ui.choose-account(i); } }
+                }
+            }
+            GroupTitle { y: 67px + 64px*max(1,Ui.accounts.length); text: "云端配额"; }
+            Card { y: 101px + 64px*max(1,Ui.accounts.length); height: 120px;
+                Setting { y: 0; label: "已用空间"; Label { width: parent.width - 18px; horizontal-alignment: right; text: Ui.quota; color: T.accent; } }
+                SwitchRow { y: 60px; idx: 6; label: "多账号并发槽自动调度"; last: true; }
+            }
+        }
+        if Ui.settings == 2: Rectangle {
+            width: root.width - 245px; height: 476px; y: 6px;
+            GroupTitle { y: 0; text: "传输设置"; }
+            Card { y: 34px; height: 240px;
+                Setting { y: 0; label: "默认下载目录";
+                    Rectangle { x: parent.width - self.width - 92px; width: min(parent.width - 233px,334px); height: 32px; border-radius: 999px; background: T.input;
+                        Label { x: 14px; width: parent.width - 28px; text: Ui.path; font-size: 12px; }
+                    }
+                    Pill { x: parent.width - 78px; width: 60px; height: 32px; label: "更改"; action: "download-dir"; }
+                }
+                Stepper {y: 60px; label: "最大同时下载任务"; idx: 0; }
+                Stepper {y: 120px; label: "单文件下载线程数"; idx: 1; }
+                SwitchRow {y: 180px; label: "启用上传秒传校验"; idx: 3; last: true; }
+            }
+            GroupTitle { y: 294px; text: "冲突与同步"; }
+            Card { y: 327px; height: 120px;
+                Setting { y: 0; label: "同名文件冲突策略";
+                    Segments { x: parent.width - 296px; width: 278px; options: ["自动重命名","跳过","覆盖"]; current: Ui.conflict; pick(i) => { Ui.conflict = i; } }
+                }
+                Setting { y: 60px; label: "分享订阅轮询周期"; last: true;
+                    Pill { x: parent.width - 155px; width: 137px; label: ["每 1 小时","每 6 小时","每 12 小时","每日 02:00"][Ui.interval]; has-icon: true; glyph: @image-url("../assets/icons/sort.svg"); clicked => { Ui.overlay = 4; } }
+                }
+            }
+        }
+        if Ui.settings == 3: Rectangle {
+            width: root.width - 245px; height: 476px; y: 6px;
+            GroupTitle { y: 0; text: "端到端加密"; }
+            Card { y: 34px; height: 120px;
+                SwitchRow {y: 0; label: "启用 AES-256-GCM 透明加密"; idx: 4; }
+                SwitchRow {y: 60px; label: "下载时自动解密还原"; idx: 5; last: true; }
+            }
+            GroupTitle { y: 174px; text: "本次会话"; }
+            Card { y: 207px; height: 60px;
+                Setting { label: "访问密码与动态验证码"; last: true;
+                    Pill { x: parent.width - self.width - 18px; label: Ui.has-lock ? "立即锁定" : "设置访问密码"; action: "lock"; }
+                }
+            }
+        }
+        if Ui.settings == 4: Rectangle {
+            width: root.width - 245px; height: 476px; y: 6px;
+            GroupTitle { y: 0; text: "备份策略"; }
+            Card {y: 34px; height: 240px;
+                Stepper { y: 0; label: "文件变动防抖间隔"; idx: 2; suffix: " 秒"; }
+                Stepper { y: 60px; label: "失败重试"; idx: 3; suffix: " 次"; }
+                Setting { y: 120px; label: "快照保留"; Label { width: parent.width - 18px; text: "30 天"; horizontal-alignment: right; } }
+                Setting { y: 180px; label: "全局忽略规则"; last: true; Label { width: parent.width - 18px; text: ".git, target, *.tmp"; horizontal-alignment: right; } }
+            }
+        }
+        if Ui.settings == 5: Rectangle {
+            width: root.width - 245px; height: 476px; y: 6px;
+            GroupTitle { y: 0; text: "网络与通知"; }
+            Card { y: 34px; height: 120px;
+                Setting { y: 0; label: Ui.demo ? "网络代理" : "网络代理（预览）";
+                    Segments { x: parent.width - 286px; width: 268px; options: ["直连","跟随系统","SOCKS5"]; current: Ui.network; pick(i) => { Ui.network = i; } }
+                }
+                SwitchRow { y: 60px; label: "异常与分享失效消息提醒"; idx: 7; last: true; }
+            }
+            GroupTitle { y: 174px; text: "关于"; }
+            Card {y: 207px; height: 60px;
+                Setting { label: "CirroPort v" + Ui.version; last: true;
+                    Pill { x: parent.width - self.width - 18px; label: "检查更新"; action: "update"; }
+                    Pill { x: parent.width - 206px; label: "许可信息"; action: "about"; }
+                }
+            }
+        }
+    }
+}

@@ -18,6 +18,7 @@ slint-build = "=1.19.1"
 [dependencies]
 cirroport-core.workspace = true
 cirroport-baidu.workspace = true
+cirroport-engine = { path = "../backend" }
 tokio.workspace = true
 slint = { version = "=1.19.1", default-features = false, features = ["std", "backend-winit", "renderer-software", "compat-1-2", "unstable-winit-030"] }
 raw-window-handle = "0.6"

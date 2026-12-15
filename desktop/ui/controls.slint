@@ -69,7 +69,7 @@ export component Segments inherits Rectangle {
         background: T.dark ? T.soft : #ffffffde; border-radius: 999px;
         border-width: 1px; border-color: T.rim;
         drop-shadow-color: T.ink.with-alpha(0.08); drop-shadow-blur: 6px; drop-shadow-offset-y: 2px;
-        animate x, width { duration: T.spring; easing: cubic-bezier(0.32, 1.32, 0.54, 1); }
+        animate x, width { duration: T.spring; easing: cubic-bezier(0.22, 1, 0.36, 1); }
     }
     for label[i] in root.options : Rectangle {
         x: 3px + i * root.unit; width: root.unit;
@@ -151,7 +151,7 @@ export component Input inherits Rectangle {
     if search && root.width > 168px: Rectangle {
         width: 54px; x: root.width - 62px; height: 20px; border-radius: 999px;
         background: T.line; border-width: 1px; border-color: T.line;
-        Note { text: T.mac ? "⌘ K" : "Ctrl K"; horizontal-alignment: center; font-weight: 600; }
+        Note { text: Ui.shortcut; horizontal-alignment: center; font-weight: 600; }
     }
 }
 export component Card inherits Rectangle {

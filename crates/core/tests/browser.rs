@@ -31,6 +31,7 @@ impl Drive for Fake {
             }
             Ok(Page {
                 entries: vec![Entry {
+                    modified: None,
                     id: attempt.to_string(),
                     name: self.name.into(),
                     kind: ItemKind::File { bytes: 42 },

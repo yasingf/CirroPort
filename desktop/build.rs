@@ -2,7 +2,11 @@ use serde_json::Value;
 use std::{collections::HashMap, env, fs, path::PathBuf};
 
 fn main() {
-    for asset in ["assets/design-tokens.json", "assets/cirroport.ico", "ui/theme.slint.in"] {
+    for asset in [
+        "assets/design-tokens.json",
+        "assets/cirroport.ico",
+        "ui/theme.slint.in",
+    ] {
         println!("cargo:rerun-if-changed={asset}");
     }
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
@@ -12,13 +16,24 @@ fn main() {
         .with_library_paths(HashMap::from([("theme".to_string(), theme)]))
         .embed_resources(slint_build::EmbedResourcesKind::EmbedFiles);
     slint_build::compile_with_config("ui/shell.slint", config).expect("compile desktop UI");
+    if env::var("CARGO_CFG_TARGET_OS").unwrap() == "macos" {
+        println!("cargo:rerun-if-changed=src/platform/glass.m");
+        cc::Build::new()
+            .file("src/platform/glass.m")
+            .flag("-fobjc-arc")
+            .compile("cirro_glass");
+        println!("cargo:rustc-link-lib=framework=AppKit");
+        println!("cargo:rustc-link-lib=framework=QuartzCore");
+    }
     if env::var("CARGO_CFG_TARGET_OS").unwrap() == "windows" {
         // Keep the filename passed to windres independent of the repository's Unicode path.
         let icon = out.join("cirroport.ico");
         fs::copy("assets/cirroport.ico", &icon).unwrap();
         let mut rc = winresource::WindowsResource::new();
-        rc.set_icon(icon.to_str().unwrap()).set("ProductName", "CirroPort")
-            .set("FileDescription", "CirroPort").set("OriginalFilename", "CirroPort.exe");
+        rc.set_icon(icon.to_str().unwrap())
+            .set("ProductName", "CirroPort")
+            .set("FileDescription", "CirroPort")
+            .set("OriginalFilename", "CirroPort.exe");
         if env::var("CARGO_CFG_TARGET_ENV").unwrap() == "gnu" {
             rc.set_windres_path("windres").set_ar_path("ar");
         }
@@ -33,28 +48,47 @@ fn theme_source() -> String {
     let palettes = &json["themes"]["palettes"];
     let mut generated = String::new();
     for (key, name) in [
-        ("textPrimary", "ink"), ("textSecondary", "secondary"), ("textAux", "aux"),
-        ("primary", "primary"), ("primaryDeep", "deep"), ("accent", "accent"),
-        ("accentBright", "bright"), ("accentGlass", "action"), ("primarySoft", "folder"),
-        ("accentSoft", "soft"), ("accentBorder", "rim"), ("bgBase", "base")
+        ("textPrimary", "ink"),
+        ("textSecondary", "secondary"),
+        ("textAux", "aux"),
+        ("primary", "primary"),
+        ("primaryDeep", "deep"),
+        ("accent", "accent"),
+        ("accentBright", "bright"),
+        ("accentGlass", "action"),
+        ("primarySoft", "folder"),
+        ("accentSoft", "soft"),
+        ("accentBorder", "rim"),
+        ("bgBase", "base"),
     ] {
         let mut values = Vec::new();
         for (i, key_id) in ["haiqing", "songlv", "lanlan", "taoyou"].iter().enumerate() {
             let pick = |mode: &str| {
                 let colors = &palettes[*key_id][mode];
                 if key == "accent" && mode == "light" && i > 0 {
-                    return ["#1F6B52","#2D5D9B","#B45334"][i-1].to_string();
+                    return ["#1F6B52", "#2D5D9B", "#B45334"][i - 1].to_string();
                 }
-                if let Some(v) = colors[key].as_str() { return v.to_owned(); }
+                if let Some(v) = colors[key].as_str() {
+                    return v.to_owned();
+                }
                 match key {
-                    "primarySoft" => format!("{}.with-alpha(0.22)", colors["primary"].as_str().unwrap()),
-                    "accentBorder" => format!("{}.with-alpha(0.30)", colors["accentBright"].as_str().unwrap()),
+                    "primarySoft" => {
+                        format!("{}.with-alpha(0.22)", colors["primary"].as_str().unwrap())
+                    }
+                    "accentBorder" => format!(
+                        "{}.with-alpha(0.30)",
+                        colors["accentBright"].as_str().unwrap()
+                    ),
                     "bgBase" => "#16252b".to_string(),
                     _ => palettes["haiqing"][mode][key].as_str().unwrap().to_owned(),
                 }
             };
             if key == "accent" {
-                generated.push_str(&format!("out property <color> swatch{i}: dark ? {} : {};\n",pick("dark"),pick("light")));
+                generated.push_str(&format!(
+                    "out property <color> swatch{i}: dark ? {} : {};\n",
+                    pick("dark"),
+                    pick("light")
+                ));
             }
             values.push(format!("(dark ? {} : {})", pick("dark"), pick("light")));
         }
