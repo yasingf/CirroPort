@@ -60,7 +60,7 @@ lipo -archs "$app/Contents/MacOS/cirroport"
 codesign --verify --strict --verbose=2 "$app"
 ```
 
-脚本在 Cargo 输出目录的 `dist` 子目录生成 ZIP，保留可执行权限。测试包使用本地临时签名，没有 Developer ID 发行签名或 Apple 公证。0.2.9-dev 的 ARM64 包在 macOS 27.3 上原生构建。重新解压后通过了 `codesign --verify --deep --strict` 校验和离线示例启动测试。菜单栏、钥匙串和真实账号仍需手动联调。
+脚本在 Cargo 输出目录的 `dist` 子目录生成 ZIP，保留可执行权限。测试包使用本地临时签名，没有 Developer ID 发行签名或 Apple 公证。0.2.10-dev 的 ARM64 包在 macOS 27.3 上原生构建。重新解压后通过了 `codesign --verify --deep --strict` 校验和离线示例启动测试。菜单栏、钥匙串和真实账号仍需手动联调。
 
 ### macOS 窗口回归测试
 
@@ -71,6 +71,10 @@ cargo run --locked -p cirroport --release --example macos_window
 ```
 
 winit 会将 `NSWindow.contentView` 视为自己的输入视图。0.2.8-dev 用普通容器替换了它，导致切换指针时访问无效对象。玻璃层现在置于原视图内部、Slint 绘制层下方，跳过鼠标命中测试。回归测试检查视图身份保持不变，重复切换指针、浅深外观并请求调整窗口大小。
+
+Slint 软件渲染器将预乘透明度写入像素。softbuffer 0.4.8 的 macOS 实现使用 `kCGImageAlphaNoneSkipFirst`，导致最终画面忽略该通道。平台桥只观察本窗口的绘制层，为相符的 BGRA 帧复用原始数据源并声明预乘透明度。升级 Slint 或 softbuffer 后需复测透明度、鼠标与窗口缩放。
+
+主窗口使用 `NSVisualEffectView` 合成窗后背景，主题光色位于玻璃下方。macOS 26 起使用独立的 `NSGlassEffectView` 覆盖侧栏、搜索框、视图切换和账号按钮所在区域。Slint 按逻辑点传递位置和尺寸，宽度为零时移除玻璃。测试时还需检查浅深色切换、关闭侧栏、登录和设置页是否遗留玻璃轮廓，以及系统「降低透明度」和「减少动态效果」选项。
 
 ## 平台行为
 

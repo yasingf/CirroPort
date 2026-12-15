@@ -6,7 +6,7 @@
 
 一款用 Rust 和 Slint 开发的原生桌面网盘客户端。在同一个窗口浏览网盘和本机目录，查看文件详情与传输任务。界面与网盘引擎在同一进程内运行。
 
-**0.2.9-dev · macOS 修复版**　[更新记录](CHANGELOG.md) · [主分支提交](https://github.com/yasingf/CirroPort/commits/main/) · [三平台构建](https://github.com/yasingf/CirroPort/actions/workflows/desktop.yml) · [开发指南](docs/desktop.md)
+**0.2.10-dev · macOS 桌面预览**　[更新记录](CHANGELOG.md) · [主分支提交](https://github.com/yasingf/CirroPort/commits/main/) · [三平台构建](https://github.com/yasingf/CirroPort/actions/workflows/desktop.yml) · [开发指南](docs/desktop.md)
 
 ![Windows 文件列表、批量操作和详情面板](docs/screenshots/windows-files.png)
 
@@ -16,11 +16,17 @@
 | --- | --- |
 | ![外观设置](docs/screenshots/appearance.png) | ![深色下载队列](docs/screenshots/downloads.png) |
 
+| macOS 浅色 | macOS 深色 |
+| --- | --- |
+| ![Mac 浅色文件列表](docs/screenshots/macos-glass-light.png) | ![Mac 深色文件列表](docs/screenshots/macos-glass-dark.png) |
+
+以上两张为 Apple 芯片 Mac 的示例窗口截图。macOS 26 及以上使用系统液态玻璃显示悬浮侧栏、搜索框、视图切换和账号按钮。窗口后方的颜色、系统外观和「降低透明度」设置都会影响实际观感。
+
 [查看 macOS 三栏布局预览](docs/screenshots/macos-layout.png)　该图在 Windows 上渲染，只展示布局。实际玻璃效果取决于 macOS 版本与透明度设置。
 
 ## 选择测试包
 
-**Mac 请使用 0.2.9-dev**。0.2.8-dev 在鼠标经过按钮或输入框时可能闪退。Windows 安装版和便携版继续使用 0.2.8-dev。
+**Mac 请使用 0.2.10-dev**。该版本修复了鼠标经过按钮时的闪退和窗口不透明的问题。Windows 安装版和便携版继续使用 0.2.8-dev。
 
 | 平台 | 测试包 | 用法 |
 | --- | --- | --- |

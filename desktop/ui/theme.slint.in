@@ -8,6 +8,7 @@ export global CirroTheme {
     in-out property <bool> mac;
     in-out property <bool> reduce-motion;
     in-out property <bool> native-glass;
+    out property <bool> liquid: mac && native-glass;
     out property <bool> dark: appearance == 1 || (appearance == 2 && Palette.color-scheme == ColorScheme.dark);
     out property <image> app-icon: @image-url("mark.png");
     // GENERATED_COLORS
@@ -16,6 +17,11 @@ export global CirroTheme {
     out property <color> input: dark ? #10191d8c : #ffffffa8;
     out property <color> float-bg: dark ? #25353af9 : #f7fafbfa;
     out property <color> stroke: dark ? #e4f4ff28 : #ffffffdb;
+    // AppKit draws the lenses. Only tint surfaces that lack a native lens.
+    in-out property <bool> lenses;
+    out property <color> glass-ctrl: dark ? #eff8ff10 : #ffffff52;
+    out property <color> glass-edge: dark ? #e6f7ff23 : #ffffff86;
+    out property <color> glass-shade: dark ? #020d1620 : #18344216;
     out property <color> line: ink.with-alpha(0.11);
     out property <color> hover: accent.with-alpha(dark ? 0.18 : 0.08);
     out property <color> danger: dark ? #ff8e88 : #bf403c;

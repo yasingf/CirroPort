@@ -121,6 +121,7 @@ export global Ui {
     in-out property <[string]> groups: ["外观与通用","账号与配额","下载与上传","安全与加密","自动备份","网络与关于"];
     out property <string> subtitle: page == 7 ? "设置 / " + groups[settings] : page == 6 ? "备份任务与执行记录" : page == 5 ? ["上传队列","离线下载","转存与分享"][queue] : page == 4 ? "传输 / 下载任务" : folder;
     callback command(string);
+    callback native-panel(int, length, length, length, length, length);
     callback navigate(int);
     callback select(int, bool, bool, bool);
     callback activate(int);

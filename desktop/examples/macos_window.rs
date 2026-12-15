@@ -20,6 +20,8 @@ fn main() {
 
     unsafe extern "C" {
         fn cp_material(view: *mut c_void, dark: bool) -> bool;
+        fn cp_frame_has_alpha(view: *mut c_void) -> bool;
+        fn cp_panel(view: *mut c_void, role: i32, x: f32, y: f32, w: f32, h: f32, radius: f32);
     }
 
     let window = Shell::new().unwrap();
@@ -49,7 +51,18 @@ fn main() {
                 if matches!(tick, 0 | 4 | 8) {
                     // The handle is borrowed only during this main-thread callback.
                     assert_eq!(view(), original);
+                    let theme = shell.global::<CirroTheme>();
+                    theme.set_appearance(if tick == 4 { 1 } else { 0 });
                     assert!(unsafe { cp_material(view().as_ptr(), tick == 4) });
+                    theme.set_native_glass(true);
+                    let width = if tick == 4 { 0. } else { 240. };
+                    unsafe { cp_panel(view().as_ptr(), 0, 10., 10., width, 580., 14.) };
+                }
+                if tick > 0 {
+                    assert!(
+                        unsafe { cp_frame_has_alpha(view().as_ptr()) },
+                        "lost alpha at tick {tick}"
+                    );
                 }
                 assert_eq!(view(), original, "material replaced the winit view");
                 native.set_cursor(
@@ -64,7 +77,7 @@ fn main() {
                 tick += 1;
                 if tick == 12 {
                     completed.set(true);
-                    eprintln!("Passed macOS material, cursor and resize checks");
+                    eprintln!("Passed macOS alpha, material, cursor and resize checks");
                     slint::quit_event_loop().unwrap();
                 }
             });

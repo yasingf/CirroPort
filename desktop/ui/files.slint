@@ -191,21 +191,23 @@ component Inspector inherits Rectangle {
 component Batch inherits Rectangle {
     in property <length> available;
     width: min(available - 8px, Ui.page == 3 ? 585px : 470px); height: 44px;
-    border-radius: 999px; background: T.float-bg; border-color: T.stroke; border-width: 1px;
+    border-radius: 999px;
+    background: T.liquid ? (T.dark ? #25353af2 : #f9fcfdf2) : T.float-bg;
+    border-color: T.liquid ? T.glass-edge : T.stroke; border-width: 1px;
     drop-shadow-color: #08181e22; drop-shadow-offset-y: 6px; drop-shadow-blur: 18px;
     property <bool> small: available < 565px;
     HorizontalLayout {
         width: parent.width; height: 29px; padding-left: 12px; padding-right: 10px; spacing: 5px;
         Label { text: root.small ? "已选 " + Ui.count : Ui.summary; color: T.accent; font-weight: 600; font-size: 12px; }
         if Ui.page != 3: Pill { label: "下载"; primary: true; action: "download"; height: 28px; }
-        if Ui.page != 3: Pill { label: Ui.can-preview ? Ui.preview-label : "跨账号复制"; action: Ui.can-preview ? "read-file" : "copy"; height: 28px; }
-        if Ui.page != 3: Pill { label: "分享"; action: "share"; height: 28px; }
+        if Ui.page != 3: Pill { plain: T.liquid; label: Ui.can-preview ? Ui.preview-label : "跨账号复制"; action: Ui.can-preview ? "read-file" : "copy"; height: 28px; }
+        if Ui.page != 3: Pill { plain: T.liquid; label: "分享"; action: "share"; height: 28px; }
         if Ui.page == 3: Pill { label: root.small ? "上传" : "上传到网盘"; action: "upload"; primary: true; height: 28px; }
-        if Ui.page == 3: Pill { label: "加密上传"; action: "encrypt"; height: 28px; }
-        if Ui.page == 3: Pill { label: root.small ? "备份" : "设为备份源"; action: "backup"; height: 28px; }
-        if Ui.page == 3: Pill { label: root.small ? "位置" : "打开位置"; action: "reveal"; height: 28px; }
-        Pill { label: "删除"; danger: true; action: "delete"; height: 28px; }
-        Pill { glyph: @image-url("../assets/icons/close.svg"); has-icon: true; action: "clear"; height: 28px; }
+        if Ui.page == 3: Pill { plain: T.liquid; label: "加密上传"; action: "encrypt"; height: 28px; }
+        if Ui.page == 3: Pill { plain: T.liquid; label: root.small ? "备份" : "设为备份源"; action: "backup"; height: 28px; }
+        if Ui.page == 3: Pill { plain: T.liquid; label: root.small ? "位置" : "打开位置"; action: "reveal"; height: 28px; }
+        Pill { plain: T.liquid; label: "删除"; danger: true; action: "delete"; height: 28px; }
+        Pill { plain: T.liquid; glyph: @image-url("../assets/icons/close.svg"); has-icon: true; action: "clear"; height: 28px; }
     }
 }
 export component Files inherits Rectangle {

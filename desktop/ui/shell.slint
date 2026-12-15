@@ -5,7 +5,7 @@ import { Login, Overlay } from "overlays.slint";
 import { Settings } from "settings.slint";
 import { Transfers, Backups } from "transfers.slint";
 import { Files } from "files.slint";
-import { Label, Note, Pill } from "controls.slint";
+import { Label, Note, Pill, GlassPanel } from "controls.slint";
 export { CirroTheme, PaletteId } from "@theme";
 export { Ui, FileRow, Job } from "state.slint";
 
@@ -21,6 +21,8 @@ export component Shell inherits Window {
     default-font-size: 13px;
     default-font-family: T.mac ? "PingFang SC" : "Microsoft YaHei UI";
     forward-focus: focus;
+    property <color> light: T.bright;
+    changed light => { if T.liquid { Ui.command("material"); } }
     // Take keyboard focus back from search and settings inputs when reading.
     property <bool> reading: Ui.modal == 7;
     changed reading => { if self.reading { focus.focus(); } }
@@ -58,11 +60,16 @@ export component Shell inherits Window {
         pane := Rectangle {
             border-radius: Ui.maximized ? 0px : T.panel-radius + T.inset;
             border-color: T.stroke; border-width: 1px; clip: true;
-            background: T.native-glass ? T.base.with-alpha(T.mac ? 0.57 : T.material == 0 ? 0.61 : 0.78) :
+            background: T.liquid ? transparent
+                : T.native-glass ? T.base.with-alpha(T.material == 0 ? 0.61 : 0.78) :
                 @linear-gradient(138deg, T.base, T.base.mix(T.bright,0.16) 47%, T.base.mix(T.primary,0.17));
             titlebar := TitleBar { width: 100%; y: 0; visible: !T.mac; }
             property <length> top: !T.mac ? 46px : 0px;
             property <length> left: Ui.sidebar || !T.mac ? T.side + 2*T.inset : 0px;
+            if T.mac: GlassPanel {
+                slot: 0; shown: !Ui.login && Ui.sidebar; corner: T.panel-radius;
+                x: T.inset; y: T.inset; width: T.side; height: pane.height - 2*T.inset;
+            }
             if !Ui.login && Ui.sidebar: Sidebar {
                 x: T.inset; y: T.mac ? T.inset : pane.top; width: T.side; height: pane.height - self.y - T.inset;
             }

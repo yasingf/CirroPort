@@ -9,6 +9,8 @@ mod mac;
 mod windows;
 
 pub fn configure(w: &Shell) {
+    #[cfg(target_os = "macos")]
+    mac::bind_panels(w);
     let weak = w.as_weak();
     w.global::<Ui>().on_window_action(move |key| {
         let Some(w) = weak.upgrade() else { return };

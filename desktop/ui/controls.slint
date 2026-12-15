@@ -1,6 +1,21 @@
 import { CirroTheme as T } from "@theme";
 import { Ui } from "state.slint";
 
+// Keep these markers alive when their controls disappear. A zero width
+// removes the corresponding native panel instead of leaving a stale shape.
+export component GlassPanel inherits Rectangle {
+    in property <int> slot;
+    in property <bool> shown;
+    in property <length> corner: self.height / 2;
+    property <{ x: length, y: length, w: length, h: length, r: length }> bounds: {
+        x: self.absolute-position.x, y: self.absolute-position.y,
+        w: shown && T.lenses ? self.width : 0px, h: self.height, r: corner
+    };
+    changed bounds => {
+        if T.liquid { Ui.native-panel(slot, bounds.x, bounds.y, bounds.w, bounds.h, bounds.r); }
+    }
+}
+
 export component Label inherits Text {
     color: T.ink;
     font-size: 13px;
@@ -35,11 +50,17 @@ export component Pill inherits Rectangle {
     Rectangle {
         property <length> shrink: touch.pressed && !T.reduce-motion ? 1px : 0px;
         x: shrink; y: shrink; width: root.width - 2*shrink; height: root.height - 2*shrink;
+        property <bool> glass: T.liquid && !root.plain;
+        property <bool> lifted: glass && touch.has-hover && !touch.pressed;
         background: root.primary ? (touch.has-hover ? T.accent : T.action)
-                    : root.active ? T.soft : touch.has-hover ? T.hover : root.plain ? transparent : T.card;
+                    : root.active ? T.soft : touch.has-hover ? T.hover : root.plain ? transparent
+                    : glass ? T.glass-ctrl : T.card;
         border-radius: 999px;
         border-width: root.plain && !root.active ? 0px : 1px;
-        border-color: root.active ? T.rim : root.primary ? T.stroke.with-alpha(0.25) : T.line;
+        border-color: glass ? (root.primary ? #ffffff35 : T.glass-edge)
+            : root.active ? T.rim : root.primary ? T.stroke.with-alpha(0.25) : T.line;
+        drop-shadow-color: lifted ? T.glass-shade : transparent;
+        drop-shadow-blur: 10px; drop-shadow-offset-y: 2px;
         animate shrink, background { duration: T.press; easing: ease-out; }
     }
     if has-icon: Icon {
@@ -62,12 +83,13 @@ export component Segments inherits Rectangle {
     in property <bool> icons;
     callback pick(int);
     height: 34px; border-radius: 999px;
-    background: T.input; border-width: 1px; border-color: T.line;
+    background: icons && T.lenses ? transparent : T.input;
+    border-width: icons && T.lenses ? 0px : 1px; border-color: T.line;
     property <length> unit: (self.width - 6px) / max(1, options.length);
     Rectangle {
         x: 3px + root.current * root.unit; y: 3px; width: root.unit; height: parent.height - 6px;
-        background: T.dark ? T.soft : #ffffffde; border-radius: 999px;
-        border-width: 1px; border-color: T.rim;
+        background: T.dark ? (icons && T.lenses ? #ffffff20 : T.soft) : #ffffffde; border-radius: 999px;
+        border-width: icons && T.lenses ? 0px : 1px; border-color: T.rim;
         drop-shadow-color: T.ink.with-alpha(0.08); drop-shadow-blur: 6px; drop-shadow-offset-y: 2px;
         animate x, width { duration: T.spring; easing: cubic-bezier(0.22, 1, 0.36, 1); }
     }
@@ -135,8 +157,9 @@ export component Input inherits Rectangle {
     callback accepted();
     public function focus-input() { field.focus(); }
     height: search ? 32px : 39px;
-    background: T.input; border-radius: 999px;
-    border-color: field.has-focus ? T.accent : T.line; border-width: 1px;
+    background: search && T.lenses ? transparent : T.input; border-radius: 999px;
+    border-color: field.has-focus ? T.accent : T.line;
+    border-width: search && T.lenses && !field.has-focus ? 0px : 1px;
     if search: Icon { x: 12px; width: 14px; height: 14px; source: @image-url("../assets/icons/search.svg"); }
     field := TextInput {
         x: root.search ? 34px : 16px; width: root.width - self.x - (root.search && root.width > 168px ? 66px : 14px);
