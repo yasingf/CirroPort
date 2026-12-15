@@ -5,10 +5,10 @@
 ## 提交前验证
 
 ```sh
+cargo fmt -p cirroport -p cirroport-baidu -p cirroport-core -- --check
 cargo test --workspace --locked
 cargo clippy --workspace --all-targets --no-deps --locked -- -D warnings
-cargo test --manifest-path backend/Cargo.toml --lib --locked access::
-cargo test --manifest-path backend/Cargo.toml --lib --locked notification::
+cargo test --manifest-path backend/Cargo.toml --lib --locked -- access:: notification:: runtime::dispatch::
 cargo check --manifest-path decrypt-cli/Cargo.toml --locked
 ```
 
