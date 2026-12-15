@@ -6,7 +6,7 @@
 
 一款用 Rust 和 Slint 开发的原生桌面网盘客户端。在同一个窗口浏览网盘和本机目录，查看文件详情与传输任务。界面与网盘引擎在同一进程内运行。
 
-**0.2.8-dev · 开发预览**　[更新记录](CHANGELOG.md) · [主分支提交](https://github.com/yasingf/CirroPort/commits/main/) · [三平台构建](https://github.com/yasingf/CirroPort/actions/workflows/desktop.yml) · [开发指南](docs/desktop.md)
+**0.2.9-dev · macOS 修复版**　[更新记录](CHANGELOG.md) · [主分支提交](https://github.com/yasingf/CirroPort/commits/main/) · [三平台构建](https://github.com/yasingf/CirroPort/actions/workflows/desktop.yml) · [开发指南](docs/desktop.md)
 
 ![Windows 文件列表、批量操作和详情面板](docs/screenshots/windows-files.png)
 
@@ -16,15 +16,17 @@
 | --- | --- |
 | ![外观设置](docs/screenshots/appearance.png) | ![深色下载队列](docs/screenshots/downloads.png) |
 
-[查看 macOS 三栏布局预览](docs/screenshots/macos-layout.png)　该图在 Windows 上渲染，只展示布局。系统材质需在 Mac 上验证。
+[查看 macOS 三栏布局预览](docs/screenshots/macos-layout.png)　该图在 Windows 上渲染，只展示布局。实际玻璃效果取决于 macOS 版本与透明度设置。
 
 ## 选择测试包
+
+**Mac 请使用 0.2.9-dev**。0.2.8-dev 在鼠标经过按钮或输入框时可能闪退。Windows 安装版和便携版继续使用 0.2.8-dev。
 
 | 平台 | 测试包 | 用法 |
 | --- | --- | --- |
 | Windows x64 安装版 | `windows-x64-setup.msi` | 为当前用户安装，从开始菜单启动。沿用以前普通桌面版的资料。可从系统设置卸载，保留设置、登录信息和下载文件 |
 | Windows x64 便携版 | `windows-x64-portable.zip` | 解压到可写目录，运行 `CirroPort.exe`。偏好、加密登录信息和续传记录独立保存在程序旁的 `Data` 目录 |
-| macOS Apple 芯片 | `macos-arm64.zip` | 解压后将 `CirroPort.app` 拖入「应用程序」。目标为 macOS 11 及以上，采用本地临时签名，未经 Apple 公证，尚待真机测试 |
+| macOS Apple 芯片 | `macos-arm64.zip` | 解压后将 `CirroPort.app` 拖入「应用程序」。目标为 macOS 11 及以上，已在 macOS 27.3 上验证启动和指针切换。采用本地临时签名，未经 Apple 公证 |
 
 Windows 测试包未使用发行证书签名。升级便携版时先退出程序，保留原有 `Data` 目录和下载文件。Windows 登录信息由当前用户加密，换电脑或换用户后请重新登录。请勿分享自己的 `Data` 目录。下载文件仍保存在选择的下载位置。
 

@@ -60,7 +60,17 @@ lipo -archs "$app/Contents/MacOS/cirroport"
 codesign --verify --strict --verbose=2 "$app"
 ```
 
-脚本在 Cargo 输出目录的 `dist` 子目录生成 ZIP，保留可执行权限。测试包使用本地临时签名，没有 Developer ID 发行签名或 Apple 公证。0.2.8-dev 首个 ARM64 包在 Windows 上交叉编译，核对了 Mach-O 架构、系统库依赖、签名中的代码页和资源哈希。仍需在 Mac 上验证系统签名检查、首次启动、窗口材质、菜单栏、钥匙串和 PDF 翻页。
+脚本在 Cargo 输出目录的 `dist` 子目录生成 ZIP，保留可执行权限。测试包使用本地临时签名，没有 Developer ID 发行签名或 Apple 公证。0.2.9-dev 的 ARM64 包在 macOS 27.3 上原生构建。重新解压后通过了 `codesign --verify --deep --strict` 校验和离线示例启动测试。菜单栏、钥匙串和真实账号仍需手动联调。
+
+### macOS 窗口回归测试
+
+在已登录图形桌面的 Mac 上运行以下命令。测试会显示窗口并自动退出，无需网盘账号。
+
+```sh
+cargo run --locked -p cirroport --release --example macos_window
+```
+
+winit 会将 `NSWindow.contentView` 视为自己的输入视图。0.2.8-dev 用普通容器替换了它，导致切换指针时访问无效对象。玻璃层现在置于原视图内部、Slint 绘制层下方，跳过鼠标命中测试。回归测试检查视图身份保持不变，重复切换指针、浅深外观并请求调整窗口大小。
 
 ## 平台行为
 

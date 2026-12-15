@@ -369,9 +369,15 @@ mod tests {
     use super::*;
     use cirroport_engine::persistence::{metadata, scan_all_metadata};
 
+    fn download_root() -> tempfile::TempDir {
+        // On macOS, TMPDIR starts with /var, a symlink to /private/var.
+        // Exercise normal restoration without relaxing the ancestor checks.
+        tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap()
+    }
+
     #[tokio::test]
     async fn restore_keeps_pauses_failures_and_queued_files_separate() {
-        let root = tempfile::tempdir().unwrap();
+        let root = download_root();
         let downloads = root.path().join("journal");
         let dir = downloads.join("42");
         let opts = || DownloadOptions {
@@ -439,7 +445,7 @@ mod tests {
     #[tokio::test]
     async fn cold_queue_recovers_partial_and_complete_chunks_only_with_a_valid_part() {
         use cirroport_engine::downloader::engine::build_download_temp_path;
-        let root = tempfile::tempdir().unwrap();
+        let root = download_root();
         let store = root.path().join("downloads");
         let directory = store.join("52");
         let target = root.path().join("part.bin");
