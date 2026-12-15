@@ -1809,21 +1809,26 @@ impl ChunkScheduler {
 
         // 处理持久化和清理
         if decrypt_error.is_none() {
+            let mut retain_in_session = false;
             if let Some(ref pm) = task_info.persistence_manager {
-                if let Err(e) = pm.lock().await.on_task_completed(task_id) {
-                    error!("归档下载任务到历史数据库失败: {}", e);
-                } else {
+                let pm = pm.lock().await;
+                retain_in_session = pm.downloads_only();
+                if let Err(e) = pm.on_task_completed(task_id) {
+                    error!("更新下载完成记录失败: {}", e);
+                } else if !retain_in_session {
                     debug!("下载任务 {} 已归档到历史数据库", task_id);
                 }
             }
             // 🔥 分享直下任务不从内存中移除，由转存管理器清理后移除
             let is_share_direct_download = task_info.task.lock().await.is_share_direct_download;
-            if !is_share_direct_download {
+            // The desktop has no archive DB. Keep finished rows until the
+            // user clears them or closes this session.
+            if !is_share_direct_download && !retain_in_session {
                 if let Some(ref manager_tasks) = task_info.manager_tasks {
                     manager_tasks.write().await.remove(task_id);
                     debug!("下载任务 {} 已从 DownloadManager.tasks 中移除", task_id);
                 }
-            } else {
+            } else if is_share_direct_download {
                 debug!(
                     "分享直下任务 {} 完成，保留在内存中等待转存管理器清理",
                     task_id

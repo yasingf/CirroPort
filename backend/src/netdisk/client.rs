@@ -876,6 +876,26 @@ impl NetdiskClient {
         Ok(None)
     }
 
+    /// Distinguish an expired/mismatched login from an unreachable API.
+    pub async fn session_matches_owner(&self) -> Option<bool> {
+        let url = format!(
+            "{}?method=query&clienttype={}&app_id={}&web=1",
+            API_USER_INFO, CLIENT_TYPE, BAIDU_APP_ID
+        );
+        let response = self.client.get(url)
+            .header("Cookie", format!("BDUSS={}", self.user_auth.bduss))
+            .header("User-Agent", USER_AGENT)
+            .send().await.ok()?.error_for_status().ok()?;
+        let data: Value = response.json().await.ok()?;
+        let info = &data["user_info"];
+        let uid = info["uk"].as_u64().or_else(|| info["user_id"].as_u64());
+        match uid {
+            Some(uid) => Some(uid != 0 && uid == self.user_auth.uid),
+            None if matches!(data["errno"].as_i64(), Some(-6 | -9 | -1 | 0)) => Some(false),
+            None => None,
+        }
+    }
+
     /// 验证 BDUSS 是否有效
     ///
     /// 通过调用网盘用户信息接口来验证 BDUSS

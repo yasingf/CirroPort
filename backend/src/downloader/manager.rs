@@ -1898,7 +1898,31 @@ impl DownloadManager {
         self.requeue_tx.clone()
     }
 
-    /// Non-persistent desktop sessions do not install the persistence monitors.
+    /// Desktop owns its queue monitor and the lifetime of this journal.
+    pub fn set_session_persistence(&mut self, pm: PersistenceManager) {
+        self.persistence_manager = Some(Arc::new(Mutex::new(pm)));
+    }
+
+    /// Cancel all workers before the final WAL flush. Closing the app must not
+    /// turn active downloads into user-paused downloads on disk.
+    pub async fn close_session(&self, logout: bool) {
+        if logout {
+            let ids = self.get_pausable_task_ids().await;
+            self.batch_pause(&ids).await;
+        }
+        self.waiting_queue.write().await.clear();
+        for token in self.cancellation_tokens.read().await.values() {
+            token.cancel();
+        }
+        let tasks: Vec<_> = self.tasks.read().await.keys().cloned().collect();
+        for id in tasks {
+            self.chunk_scheduler.cancel_task_and_wait(&id).await;
+        }
+        if let Some(pm) = &self.persistence_manager {
+            pm.lock().await.shutdown().await;
+        }
+    }
+
     /// Wake queued tasks on slot release, or when a retry cooldown has elapsed.
     pub async fn start_session_queue(self: &Arc<Self>) {
         let (tx, mut rx) = mpsc::unbounded_channel();
@@ -5111,6 +5135,15 @@ impl DownloadManager {
         info!("用户请求恢复下载任务: {}", task_id);
 
         // 🔥 活跃计数 +1（Paused/Failed → Pending）
+        if let Some(pm) = &self.persistence_manager {
+            use crate::persistence::{update_metadata, TaskPersistenceStatus};
+            if let Err(e) = update_metadata(pm.lock().await.wal_dir(), task_id, |m| {
+                m.set_status(TaskPersistenceStatus::Pending);
+                m.error_msg = None;
+            }) {
+                warn!("持久化继续状态失败: {}", e);
+            }
+        }
         self.inc_active();
 
         // 🔥 发送状态变更事件
@@ -7982,6 +8015,10 @@ impl Drop for DownloadManager {
         info!("下载管理器已销毁，调度器已停止");
     }
 }
+
+#[cfg(test)]
+#[path = "resume_test.rs"]
+mod resume_test;
 
 #[cfg(test)]
 mod tests {

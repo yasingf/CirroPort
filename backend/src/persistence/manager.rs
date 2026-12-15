@@ -63,6 +63,7 @@ pub struct PersistenceManager {
     /// 初始为 None，由上层 `DownloadManager` 初始化后通过 `set_owner_uid` 填充。
     /// 所有 `register_*` 方法在保存前自动将此值写入 `metadata.owner_uid`。
     owner_uid: Option<u64>,
+    downloads_only: bool,
 }
 
 impl std::fmt::Debug for PersistenceManager {
@@ -112,6 +113,24 @@ impl PersistenceManager {
             }
         };
 
+        Self::init(config, wal_dir, history_db, None)
+    }
+
+    /// Native desktop queues only need unfinished downloads. Do not open a
+    /// history DB, migrate other profiles or schedule archive/cleanup jobs.
+    pub fn for_downloads(wal_dir: PathBuf, owner: u64) -> std::io::Result<Self> {
+        wal::ensure_wal_dir(&wal_dir)?;
+        let mut pm = Self::init(PersistenceConfig::default(), wal_dir, None, Some(owner));
+        pm.start_flush();
+        Ok(pm)
+    }
+
+    fn init(
+        config: PersistenceConfig,
+        wal_dir: PathBuf,
+        history_db: Option<Arc<HistoryDbManager>>,
+        owner_uid: Option<u64>,
+    ) -> Self {
         let (shutdown_tx, _) = broadcast::channel(1);
 
         info!("持久化管理器已创建，WAL 目录: {:?}", wal_dir);
@@ -125,13 +144,18 @@ impl PersistenceManager {
             cleanup_task: None,
             archive_task: None,
             shutdown_tx,
-            owner_uid: None,
+            owner_uid,
+            downloads_only: owner_uid.is_some(),
         }
     }
 
     /// 获取 WAL 目录路径
     pub fn wal_dir(&self) -> &PathBuf {
         &self.wal_dir
+    }
+
+    pub(crate) fn downloads_only(&self) -> bool {
+        self.downloads_only
     }
 
     /// 🔥 设置多账号归属 UID
@@ -224,6 +248,14 @@ impl PersistenceManager {
         // 启动时执行一次归档
         self.archive_completed_tasks_once();
 
+        self.start_flush();
+        self.start_cleanup_task();
+
+        // 启动后台归档任务
+        self.start_archive_task();
+    }
+
+    fn start_flush(&mut self) {
         let tasks = Arc::clone(&self.tasks);
         let wal_dir = self.wal_dir.clone();
         let flush_interval_ms = self.config.wal_flush_interval_ms;
@@ -238,12 +270,6 @@ impl PersistenceManager {
             "后台刷写任务已启动，刷写间隔: {}ms",
             self.config.wal_flush_interval_ms
         );
-
-        // 启动后台清理任务
-        self.start_cleanup_task();
-
-        // 启动后台归档任务
-        self.start_archive_task();
     }
 
     /// 从 JSONL 文件迁移到 SQLite 数据库（一次性迁移）
@@ -571,6 +597,17 @@ impl PersistenceManager {
         owner_uid_override: Option<u64>,
     ) -> std::io::Result<()> {
         // 🔥 已恢复的任务：跳过元数据重写和内存状态覆盖，保留原始 created_at 和 .meta 文件
+        // A change of VIP tier or server-reported length can change the
+        // adaptive chunk grid. Never interpret old indices on a new grid.
+        if self.downloads_only && self.tasks.contains_key(&task_id) {
+            let matches = super::metadata::load_metadata(&self.wal_dir, &task_id)
+                .is_some_and(|m| m.file_size == Some(file_size)
+                    && m.chunk_size == Some(chunk_size) && m.total_chunks == Some(total_chunks));
+            if !matches {
+                self.reset_download_progress(&task_id);
+                self.tasks.remove(&task_id);
+            }
+        }
         if self.tasks.contains_key(&task_id) {
             debug!(
                 "已注册下载任务（保留已恢复状态）: {} (is_backup={}, is_encrypted={:?}, transfer_task_id={:?})",
@@ -1047,6 +1084,9 @@ impl PersistenceManager {
     /// # Arguments
     /// * `task_id` - 任务 ID
     pub fn on_task_completed(&self, task_id: &str) -> std::io::Result<()> {
+        if self.downloads_only {
+            return self.on_task_deleted(task_id);
+        }
         // 1. 从内存中移除
         self.tasks.remove(task_id);
 
@@ -1240,7 +1280,13 @@ impl PersistenceManager {
     /// * `task_id` - 任务 ID
     /// * `error_msg` - 错误信息
     pub fn update_task_error(&self, task_id: &str, error_msg: String) -> std::io::Result<()> {
-        let error_owned = error_msg.clone();
+        // Transport errors may include expiring signed URLs. Desktop recovery
+        // needs only the status and never stores those URLs in the journal.
+        let error_owned = if self.downloads_only {
+            "下载失败".to_owned()
+        } else {
+            error_msg.clone()
+        };
         update_metadata(&self.wal_dir, task_id, move |m| {
             m.set_error_msg(error_owned);
             m.mark_failed();
@@ -1282,7 +1328,11 @@ impl PersistenceManager {
         error_msg: String,
         status: crate::persistence::types::TaskPersistenceStatus,
     ) -> std::io::Result<()> {
-        let error_owned = error_msg.clone();
+        let error_owned = if self.downloads_only {
+            "等待重试".to_owned()
+        } else {
+            error_msg.clone()
+        };
         update_metadata(&self.wal_dir, task_id, move |m| {
             m.set_error_msg(error_owned);
             m.set_status(status);
@@ -1610,6 +1660,11 @@ impl PersistenceManager {
         total_chunks: usize,
     ) -> std::io::Result<()> {
         // 读取 WAL 记录
+        // A queued file has placeholder metadata until its first URL
+        // probe. Registering it now would freeze the chunk count at zero.
+        if self.downloads_only && total_chunks == 0 {
+            return Ok(());
+        }
         let records = match read_records(&self.wal_dir, task_id) {
             Ok(r) => r,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {

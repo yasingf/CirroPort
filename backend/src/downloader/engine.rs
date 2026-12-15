@@ -1227,6 +1227,8 @@ impl UrlHealthManager {
 /// 下载引擎
 #[derive(Debug, Clone)]
 pub struct DownloadEngine {
+    #[cfg(test)]
+    pub(super) fixture: std::sync::OnceLock<std::net::SocketAddr>,
     /// HTTP 客户端（基础客户端，未使用但保留以备将来使用）
     #[allow(dead_code)]
     client: Client,
@@ -1295,6 +1297,8 @@ impl DownloadEngine {
         Self {
             client,
             netdisk_client,
+            #[cfg(test)]
+            fixture: Default::default(),
             vip_type,
             fs_lock: Arc::new(Mutex::new(())),
             proxy_config: proxy_config_shared,
@@ -1612,6 +1616,21 @@ impl DownloadEngine {
         info!("准备任务调度: fs_id={}, 本地路径={:?}", fs_id, local_path);
 
         // 1. 计算自适应分片大小
+        // A path can refer to a different file after a pause or restart.
+        // Never combine a saved prefix with data from a replacement.
+        if has_resume_progress && fs_id != 0 {
+            let client = self.get_netdisk_client();
+            let files = tokio::select! {
+                _ = cancellation_token.cancelled() => anyhow::bail!("任务已被取消"),
+                res = client.filemetas(std::slice::from_ref(&remote_path)) => res?,
+            };
+            if !files.list.iter().any(|f| {
+                f.fs_id == fs_id && f.path == remote_path && f.size == total_size && f.isdir == 0
+            }) {
+                anyhow::bail!("云端文件已变更或不存在，请重新添加下载");
+            }
+        }
+
         let chunk_size = DownloadConfig::calculate_adaptive_chunk_size(total_size, self.vip_type);
         info!(
             "自适应分片大小: {} bytes ({}), 文件大小: {} bytes, VIP等级: {:?}",
@@ -1883,6 +1902,11 @@ impl DownloadEngine {
     ///
     /// 返回的链接列表保证非空，否则返回 Err。
     async fn acquire_download_urls(&self, remote_path: &str) -> Result<Vec<String>> {
+        #[cfg(test)]
+        if let Some(addr) = self.fixture.get() {
+            assert!(addr.ip().is_loopback());
+            return Ok(vec![format!("http://{addr}/file")]);
+        }
         let urls = self
             .get_netdisk_client()
             .get_locate_download_url(remote_path)

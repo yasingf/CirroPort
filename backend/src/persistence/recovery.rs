@@ -124,6 +124,16 @@ impl RecoveryScanResult {
 pub fn scan_recoverable_tasks(wal_dir: &Path) -> std::io::Result<RecoveryScanResult> {
     info!("开始扫描可恢复的任务: {:?}", wal_dir);
 
+    scan_tasks(wal_dir, None)
+}
+
+/// Desktop queues have a dedicated per-account journal. Pending placeholders
+/// and files waiting for their final rename are both recoverable.
+pub fn scan_session_downloads(wal_dir: &Path, uid: u64) -> std::io::Result<RecoveryScanResult> {
+    scan_tasks(wal_dir, Some(uid))
+}
+
+fn scan_tasks(wal_dir: &Path, session: Option<u64>) -> std::io::Result<RecoveryScanResult> {
     let mut result = RecoveryScanResult::default();
 
     // 扫描所有元数据文件
@@ -137,6 +147,26 @@ pub fn scan_recoverable_tasks(wal_dir: &Path) -> std::io::Result<RecoveryScanRes
     info!("找到 {} 个元数据文件，开始解析", metadata_list.len());
 
     for metadata in metadata_list {
+        if let Some(uid) = session {
+            if metadata.owner_uid != Some(uid)
+                || metadata.task_type != TaskType::Download
+                || metadata.is_backup
+                || metadata.status == Some(TaskPersistenceStatus::Completed)
+                || uuid::Uuid::parse_str(&metadata.task_id).is_err()
+            {
+                continue;
+            }
+            let length = metadata.file_size.unwrap_or_default();
+            let chunk = metadata.chunk_size.unwrap_or_default();
+            let count = metadata.total_chunks.unwrap_or_default();
+            if count > 8_388_608
+                || (chunk == 0 && count != 0)
+                || (chunk > 0 && length.div_ceil(chunk) != count as u64)
+            {
+                result.invalid_tasks.push(metadata.task_id);
+                continue;
+            }
+        }
         let task_id = &metadata.task_id;
 
         // 读取 WAL 记录
@@ -164,6 +194,17 @@ pub fn scan_recoverable_tasks(wal_dir: &Path) -> std::io::Result<RecoveryScanRes
         };
         let mut partial_progress: HashMap<usize, u64> = HashMap::new();
 
+        if session.is_some() && records.iter().any(|r| {
+            let chunk = metadata.chunk_size.unwrap_or_default();
+            r.chunk_index >= total_chunks
+                || r.bytes_downloaded.is_some_and(|n| {
+                    n > chunk.min(metadata.file_size.unwrap_or_default()
+                        .saturating_sub(chunk * r.chunk_index as u64))
+                })
+        }) {
+            result.invalid_tasks.push(task_id.clone());
+            continue;
+        }
         for record in &records {
             if record.is_partial() {
                 // 部分进度记录：保留最新值
@@ -193,6 +234,10 @@ pub fn scan_recoverable_tasks(wal_dir: &Path) -> std::io::Result<RecoveryScanRes
         };
 
         // 检查是否已完成所有分片
+        if session.is_some() {
+            result.download_tasks.push(recovered);
+            continue;
+        }
         if recovered.is_all_completed() {
             debug!("任务 {} 已完成所有分片，标记为需要清理", task_id);
             result.completed_tasks.push(task_id.clone());
