@@ -1,4 +1,4 @@
-//! Authenticated, bounded reads for text and external-player previews.
+//! Authenticated, bounded reads for text, image and document previews.
 use super::NetdiskClient;
 use anyhow::{ensure, Result};
 use reqwest::{header, StatusCode, Url};
@@ -116,17 +116,42 @@ mod tests {
     }
     #[tokio::test]
     async fn bounded_preview_validates_content_range_before_writing() {
-        for (response, good) in [
-            ("206 Partial Content\r\nContent-Range: bytes 1-3/8", true),
-            ("206 Partial Content\r\nContent-Range: bytes 0-2/8", false),
-            ("200 OK", false),
+        for (start, size, response, good) in [
+            (
+                1,
+                8,
+                "206 Partial Content\r\nContent-Range: bytes 1-3/8",
+                true,
+            ),
+            (
+                1,
+                8,
+                "206 Partial Content\r\nContent-Range: bytes 0-2/8",
+                false,
+            ),
+            (1, 8, "200 OK", false),
+            // An image or document requests the entire known file.
+            (0, 3, "200 OK", true),
+            (
+                0,
+                3,
+                "206 Partial Content\r\nContent-Range: bytes 0-2/3",
+                true,
+            ),
+            (0, 4, "200 OK", false),
+            (
+                0,
+                3,
+                "206 Partial Content\r\nContent-Range: bytes 0-2/4",
+                false,
+            ),
         ] {
             let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
             let file = RemoteFile {
                 client: reqwest::Client::builder().no_proxy().build().unwrap(),
                 url: Url::parse(&format!("http://{}/", server.local_addr().unwrap())).unwrap(),
                 cookie: header::HeaderValue::from_static("local=only"),
-                size: 8,
+                size,
             };
             let mock = tokio::spawn(async move {
                 let (mut peer, _) = server.accept().await.unwrap();
@@ -134,7 +159,7 @@ mod tests {
                 let bytes = peer.read(&mut header).await.unwrap();
                 assert!(String::from_utf8_lossy(&header[..bytes])
                     .to_ascii_lowercase()
-                    .contains("range: bytes=1-3"));
+                    .contains(&format!("range: bytes={start}-{}", start + 2)));
                 peer.write_all(
                     format!("HTTP/1.1 {response}\r\nContent-Length: 3\r\n\r\nabc").as_bytes(),
                 )
@@ -142,7 +167,10 @@ mod tests {
                 .unwrap();
             });
             let mut bytes = Vec::new();
-            assert_eq!(file.copy_range(1, 3, &mut bytes).await.is_ok(), good);
+            assert_eq!(
+                file.copy_range(start, start + 2, &mut bytes).await.is_ok(),
+                good
+            );
             assert_eq!(bytes, if good { b"abc".to_vec() } else { vec![] });
             mock.await.unwrap();
         }

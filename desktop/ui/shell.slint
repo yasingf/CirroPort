@@ -21,6 +21,9 @@ export component Shell inherits Window {
     default-font-size: 13px;
     default-font-family: T.mac ? "PingFang SC" : "Microsoft YaHei UI";
     forward-focus: focus;
+    // Take keyboard focus back from search and settings inputs when reading.
+    property <bool> reading: Ui.modal == 7;
+    changed reading => { if self.reading { focus.focus(); } }
     in-out property <[FileRow]> files <=> Ui.rows;
     in-out property <bool> busy <=> Ui.busy;
     in-out property <bool> connected <=> Ui.connected;
@@ -36,6 +39,13 @@ export component Shell inherits Window {
     focus := FocusScope {
         key-pressed(e) => {
             if e.text == Key.Escape { Ui.command("escape"); return accept; }
+            if Ui.modal == 7 && Ui.visual {
+                if e.text == Key.LeftArrow || e.text == Key.PageUp { Ui.command("read-prev"); return accept; }
+                if e.text == Key.RightArrow || e.text == Key.PageDown { Ui.command("read-next"); return accept; }
+                if e.text == "+" || e.text == "=" { Ui.zoom(1); return accept; }
+                if e.text == "-" { Ui.zoom(-1); return accept; }
+                if e.text == "0" { Ui.zoom(0); return accept; }
+            }
             if !Ui.login && Ui.modal == 0 && Ui.overlay == 0 && Ui.page < 6 {
                 if Ui.file-page && (e.modifiers.control || e.modifiers.meta) && e.text.to-lowercase() == "a" { Ui.command("select-all"); return accept; }
                 if (e.modifiers.control || e.modifiers.meta) && e.text.to-lowercase() == "k" {

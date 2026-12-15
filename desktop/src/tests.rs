@@ -33,12 +33,14 @@ impl Drive for ExampleDrive {
 #[test]
 fn headless_window_routes_navigation_and_clears_the_list_on_sign_out() {
     i_slint_backend_testing::init_integration_test_with_system_time();
-    let window = Shell::new().unwrap();
     let runtime = Builder::new_multi_thread()
         .worker_threads(1)
         .enable_all()
         .build()
         .unwrap();
+    // Drop the window (including open PDF handles) before the Tokio runtime,
+    // even when an assertion unwinds while a preview is still on screen.
+    let window = Shell::new().unwrap();
     let controller = Controller::bind(&window, runtime.handle().clone());
     controller.select(None);
     assert!(!window.get_connected());
@@ -57,7 +59,10 @@ fn headless_window_routes_navigation_and_clears_the_list_on_sign_out() {
         std::time::Duration::from_millis(5),
         move || {
             let window = shell.unwrap();
-            if !window.get_busy() && !window.global::<Ui>().get_preview_busy() {
+            if !window.get_busy()
+                && !window.global::<Ui>().get_preview_busy()
+                && !window.global::<Ui>().get_read_busy()
+            {
                 slint::quit_event_loop().unwrap();
             }
         },
@@ -66,7 +71,7 @@ fn headless_window_routes_navigation_and_clears_the_list_on_sign_out() {
     let timeout = slint::Timer::default();
     timeout.start(
         slint::TimerMode::SingleShot,
-        std::time::Duration::from_secs(5),
+        std::time::Duration::from_secs(20),
         || {
             slint::quit_event_loop().unwrap();
         },
@@ -275,4 +280,92 @@ fn headless_window_routes_navigation_and_clears_the_list_on_sign_out() {
     assert_eq!(ui.get_qr_state(), 4);
     ui.invoke_command("escape".into());
     assert!(!ui.get_login());
+
+    // Use a temporary local directory, never the user's profile or network.
+    let dir = tempfile::tempdir().unwrap();
+    let files = dir.path();
+    let sample = |name: &str| {
+        reader::SAMPLES
+            .iter()
+            .find(|(n, _)| n.ends_with(name))
+            .unwrap()
+            .1
+    };
+    for (name, suffix) in [
+        ("01.PNG", "png"),
+        ("02.png", "png"),
+        ("Report.DOCX", "docx"),
+        ("Book.Pdf", "pdf"),
+    ] {
+        std::fs::write(files.join(name), sample(suffix)).unwrap();
+    }
+    std::fs::write(files.join("bad.png"), b"bad png").unwrap();
+    ui.set_demo(false);
+    ui.set_page(3);
+    controller.select(Some(Arc::new(drives::Local(files.to_owned()))));
+    slint::run_event_loop_until_quit().unwrap();
+    let activate = |name: &str| {
+        let i = window
+            .get_files()
+            .iter()
+            .position(|r| r.name == name)
+            .unwrap();
+        ui.invoke_activate(i as i32);
+        assert_eq!(ui.get_modal(), 7);
+        slint::run_event_loop_until_quit().unwrap();
+        assert!(!ui.get_read_busy());
+    };
+    activate("01.PNG");
+    assert_eq!(ui.get_read_image().size().width, 256);
+    assert_eq!(ui.get_read_total(), 3);
+    assert_eq!(ui.get_preview_label(), "预览图片");
+    assert!(ui.get_read_error().is_empty());
+    win.dispatch_event(WindowEvent::PointerScrolled {
+        position: slint::LogicalPosition::new(593., 320.),
+        delta_x: 0.,
+        delta_y: 120.,
+    });
+    assert_eq!(ui.get_read_zoom(), 125);
+    // Activate the actual next-image pill in the 1186 x 670 test window.
+    click(560., 616.);
+    slint::run_event_loop_until_quit().unwrap();
+    assert_eq!(ui.get_read_zoom(), 100);
+    assert_eq!(ui.get_current().name, "02.png");
+    assert!(ui.get_read_image().size().width > 0);
+    ui.invoke_command("read-prev".into());
+    ui.invoke_command("escape".into());
+    slint::run_event_loop_until_quit().unwrap();
+    assert_eq!(ui.get_read_image().size().width, 0);
+    assert!(ui.get_read_error().is_empty());
+    activate("bad.png");
+    assert!(!ui.get_read_error().is_empty());
+    assert_eq!(ui.get_read_image().size().width, 0);
+    ui.invoke_command("escape".into());
+    activate("Report.DOCX");
+    assert!(ui.get_read_lines().iter().any(|s| s.contains("图片缩放")));
+    assert!(ui.get_read_lines().iter().any(|s| s.contains("CirroPort")));
+    ui.invoke_command("escape".into());
+    #[cfg(any(windows, target_os = "macos"))]
+    {
+        activate("Book.Pdf");
+        assert_eq!(ui.get_read_total(), 2, "{}", ui.get_read_error());
+        assert_eq!(ui.get_read_index(), 1);
+        // Even if the original disappears, turning a page uses the open document.
+        std::fs::remove_file(files.join("Book.Pdf")).unwrap();
+        win.dispatch_event(WindowEvent::KeyPressed {
+            text: slint::platform::Key::RightArrow.into(),
+        });
+        win.dispatch_event(WindowEvent::KeyReleased {
+            text: slint::platform::Key::RightArrow.into(),
+        });
+        slint::run_event_loop_until_quit().unwrap();
+        assert_eq!(ui.get_read_index(), 2, "{}", ui.get_read_error());
+        ui.invoke_command("read-next".into());
+        assert!(!ui.get_read_busy());
+        ui.invoke_command("escape".into());
+        assert_eq!(ui.get_read_total(), 0);
+        assert_eq!(ui.get_read_image().size().width, 0);
+    }
+    controller.select(None);
+    assert_eq!(ui.get_thumb().size().width, 0);
 }

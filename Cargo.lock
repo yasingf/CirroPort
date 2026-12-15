@@ -760,7 +760,7 @@ dependencies = [
 
 [[package]]
 name = "cirroport"
-version = "0.2.6-dev"
+version = "0.2.7-dev"
 dependencies = [
  "base64 0.21.7",
  "cc",
@@ -770,10 +770,11 @@ dependencies = [
  "cirroport-engine",
  "encoding_rs",
  "i-slint-backend-testing",
- "image 0.24.9",
+ "image 0.25.10",
  "rand 0.8.5",
  "raw-window-handle",
  "rfd",
+ "roxmltree",
  "serde",
  "serde_json",
  "slint",
@@ -785,11 +786,12 @@ dependencies = [
  "windows-sys 0.61.2",
  "winresource",
  "zeroize",
+ "zip",
 ]
 
 [[package]]
 name = "cirroport-baidu"
-version = "0.2.6-dev"
+version = "0.2.7-dev"
 dependencies = [
  "cirroport-core",
  "cirroport-engine",
@@ -799,7 +801,7 @@ dependencies = [
 
 [[package]]
 name = "cirroport-core"
-version = "0.2.6-dev"
+version = "0.2.7-dev"
 dependencies = [
  "tokio",
 ]
@@ -2580,6 +2582,9 @@ checksum = "85ab80394333c02fe689eaf900ab500fbd0c2213da414687ebf995a65d5a6104"
 dependencies = [
  "bytemuck",
  "byteorder-lite",
+ "color_quant",
+ "gif",
+ "image-webp",
  "moxcms",
  "num-traits",
  "png 0.18.0",

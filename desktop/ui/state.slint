@@ -30,7 +30,20 @@ export global Ui {
     in-out property <int> modal;
     in-out property <[string]> read-lines;
     in-out property <string> read-notice;
-    out property <bool> can-preview: count == 1 && !current.is-folder && current.kind == "text"
+    in-out property <image> thumb;
+    in-out property <image> read-image;
+    in-out property <bool> read-busy;
+    in-out property <string> read-error;
+    in-out property <int> read-index;
+    in-out property <int> read-total;
+    in-out property <int> read-zoom: 100;
+    public function zoom(step: int) {
+        read-zoom = step == 0 ? 100 : clamp(read-zoom + step*25, 50, 400);
+    }
+    out property <bool> visual: current.kind == "image" || current.kind == "pdf";
+    out property <string> preview-label: current.kind == "image" ? "预览图片" : current.kind == "text" ? "预览文本" : "预览文档";
+    out property <bool> can-preview: count == 1 && !current.is-folder
+        && (visual || current.kind == "text" || current.kind == "docx" || current.kind == "xlsx" || current.kind == "pptx")
         && (page == 0 || page == 3 || (demo && file-page));
     in-out property <int> share-period;
     in-out property <string> share-title;

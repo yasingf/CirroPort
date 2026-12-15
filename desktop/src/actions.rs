@@ -285,6 +285,7 @@ impl Controller {
         }
         ui.set_current(first.unwrap_or_default());
         ui.set_count(count);
+        self.sync_thumbnail();
         self.sync_preview();
         let suffix = if total > 0 {
             format!(" · {}", drives::size(total))
@@ -306,7 +307,7 @@ impl Controller {
         }
         self.summary();
     }
-    fn mark(self: &Rc<Self>, index: usize, ctrl: bool, shift: bool) {
+    pub(super) fn mark(self: &Rc<Self>, index: usize, ctrl: bool, shift: bool) {
         let Some(row) = self.rows.row_data(index) else {
             return;
         };
@@ -406,6 +407,8 @@ impl Controller {
                 self.activate(idx);
             }
             "read-file" => self.preview_file(),
+            "read-next" => self.turn_page(1),
+            "read-prev" => self.turn_page(-1),
             "preview-more" => self.load_preview(),
             "more" if ui.get_file_page() => window.invoke_load_more(),
             "retry-list" if ui.get_more() => window.invoke_load_more(),

@@ -61,25 +61,117 @@ export component ShareDialog inherits Card {
     }
 }
 
+component PreviewCanvas inherits Rectangle {
+    clip: true;
+    border-radius: T.panel-radius;
+    background: T.surface;
+    property <float> aspect: max(1, Ui.read-image.width) / max(1, Ui.read-image.height);
+    property <length> fitted: min(self.width - 22px, (self.height - 22px) * aspect, max(1, Ui.read-image.width)*1px);
+    property <length> wide: fitted * Ui.read-zoom / 100;
+    property <length> tall: wide / aspect;
+    property <length> edge-x: max(0px, (wide - self.width)/2);
+    property <length> edge-y: max(0px, (tall - self.height)/2);
+    property <length> offset-x;
+    property <length> offset-y;
+    property <int> index: Ui.read-index;
+    property <int> level: Ui.read-zoom;
+    changed index => { offset-x = 0px; offset-y = 0px; }
+    changed level => {
+        offset-x = clamp(offset-x, -edge-x, edge-x);
+        offset-y = clamp(offset-y, -edge-y, edge-y);
+    }
+    if Ui.read-image.width > 0: Image {
+        width: root.wide; height: root.tall; image-fit: contain;
+        x: (parent.width - self.width)/2 + clamp(root.offset-x,-root.edge-x,root.edge-x);
+        y: (parent.height - self.height)/2 + clamp(root.offset-y,-root.edge-y,root.edge-y);
+        source: Ui.read-image;
+    }
+    TouchArea {
+        property <length> origin-x;
+        property <length> origin-y;
+        enabled: Ui.read-image.width > 0;
+        mouse-cursor: root.edge-x + root.edge-y > 0px ? (self.pressed ? grabbing : grab) : pointer;
+        scroll-event(e) => {
+            if e.delta-y != 0px { Ui.zoom(e.delta-y > 0px ? 1 : -1); }
+            return accept;
+        }
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down {
+                origin-x = root.offset-x; origin-y = root.offset-y;
+            }
+        }
+        moved => {
+            if self.pressed {
+                root.offset-x = clamp(self.origin-x + self.mouse-x - self.pressed-x, -root.edge-x, root.edge-x);
+                root.offset-y = clamp(self.origin-y + self.mouse-y - self.pressed-y, -root.edge-y, root.edge-y);
+            }
+        }
+        double-clicked => { Ui.read-zoom = Ui.read-zoom == 100 ? 200 : 100; }
+    }
+}
+
+component PreviewBar inherits Rectangle {
+    height: 38px;
+    property <bool> pdf: Ui.current.kind == "pdf";
+    property <bool> paging: pdf || Ui.read-total > 1;
+    property <bool> ready: Ui.read-image.width > 0;
+    width: paging ? 386px : 206px;
+    border-radius: 999px; border-width: 1px; border-color: T.line; background: T.input;
+    if paging: Rectangle {
+        x: 3px; width: 172px;
+        Pill { x: 0; height: 30px; plain: true; glyph: @image-url("../assets/icons/back.svg"); has-icon: true;
+            enabled: Ui.read-index > 1 && (!root.pdf || !Ui.read-busy);
+            accessible-label: root.pdf ? "上一页" : "上一张"; action: "read-prev"; }
+        Label { x: 31px; width: parent.width - 62px; horizontal-alignment: center; font-size: 12px; font-weight: 600;
+            text: Ui.read-total == 0 ? "—" : Ui.read-index + " / " + Ui.read-total + (root.pdf ? " 页" : " 张"); }
+        Pill { x: parent.width - self.width; height: 30px; plain: true; glyph: @image-url("../assets/icons/next.svg"); has-icon: true;
+            enabled: Ui.read-index < Ui.read-total && (!root.pdf || !Ui.read-busy);
+            accessible-label: root.pdf ? "下一页" : "下一张"; action: "read-next"; }
+    }
+    if paging: Rectangle { x: 178px; height: 16px; width: 1px; background: T.line; }
+    Rectangle {
+        x: parent.width - 203px; width: 200px;
+        Pill { x: 0; plain: true; height: 30px; has-icon: true; glyph: @image-url("../assets/icons/minus.svg"); accessible-label: "缩小";
+            enabled: root.ready && Ui.read-zoom > 50; clicked => { Ui.zoom(-1); } }
+        Label { x: 31px; width: 62px; horizontal-alignment: center; font-weight: 650; color: T.accent;
+            text: root.ready ? Ui.read-zoom + "%" : "—"; }
+        Pill { x: 94px; plain: true; height: 30px; has-icon: true; glyph: @image-url("../assets/icons/plus.svg"); accessible-label: "放大";
+            enabled: root.ready && Ui.read-zoom < 400; clicked => { Ui.zoom(1); } }
+        Pill { x: 129px; height: 30px; width: 70px; has-icon: true; glyph: @image-url("../assets/icons/fit.svg");
+            label: "适应"; enabled: root.ready; active: Ui.read-zoom == 100; clicked => { Ui.zoom(0); } }
+    }
+}
+
 export component ReaderDialog inherits Card {
-    width: 748px; height: 508px;
     background: T.float-bg; border-radius: T.panel-radius;
     drop-shadow-color: #0b1b3030; drop-shadow-offset-y: 8px; drop-shadow-blur: 24px;
     TouchArea {}
-    Icon { x: 24px; y: 22px; width: 21px; height: 21px; ink: T.accent;
-        source: @image-url("../assets/icons/doc.svg"); }
-    Label { x: 53px; y: 18px; height: 28px; width: parent.width - 120px; text: Ui.current.name; font-weight: 650; font-size: 15px; }
-    Note { x: 24px; y: 50px; height: 22px; width: parent.width - 48px; text: Ui.read-notice; }
-    Pill { x: parent.width - self.width - 18px; y: 17px; has-icon: true; glyph: @image-url("../assets/icons/close.svg"); plain: true; action: "escape"; }
-    Card {
-        x: 22px; y: 83px; width: parent.width - 44px; height: parent.height - 105px;
-        ListView {
-            x: 14px; y: 13px; width: parent.width - 28px; height: parent.height - 26px;
+    Icon { x: 21px; y: 20px; width: 23px; height: 23px; ink: T.accent;
+        source: Ui.current.kind == "image" ? @image-url("../assets/icons/picture.svg") :
+            Ui.current.kind == "pdf" ? @image-url("../assets/icons/pdf.svg") : @image-url("../assets/icons/doc.svg"); }
+    Label { x: 55px; y: 10px; height: 24px; width: parent.width - 124px; text: Ui.current.name; font-weight: 650; font-size: 15px; }
+    Note { x: 55px; y: 34px; height: 18px; width: parent.width - 124px;
+        text: Ui.read-notice == "" ? Ui.current.description + "  ·  " + Ui.current.size : Ui.read-notice + "  ·  " + Ui.current.size; }
+    Pill { x: parent.width - self.width - 16px; y: 15px; has-icon: true; glyph: @image-url("../assets/icons/close.svg"); plain: true; accessible-label: "关闭预览"; action: "escape"; }
+    body := Rectangle {
+        x: 14px; y: 62px; width: parent.width - 28px;
+        height: parent.height - self.y - (Ui.visual && (Ui.read-total > 0 || Ui.read-busy) ? 62px : 14px);
+        background: T.card; border-radius: T.panel-radius; clip: true;
+        if Ui.visual: PreviewCanvas { }
+        if !Ui.visual && !Ui.read-busy && Ui.read-error == "": ListView {
+            x: 26px; y: 18px; width: parent.width - 46px; height: parent.height - 36px;
             horizontal-scrollbar-policy: always-off;
             for line in Ui.read-lines: Text {
-                text: line == "" ? " " : line; color: T.ink; font-size: 13px;
-                width: parent.visible-width - 6px; height: max(22px,self.preferred-height + 3px); wrap: char-wrap;
+                text: line == "" ? " " : line; color: T.ink; font-size: Ui.current.kind == "text" ? 13px : 15px;
+                width: parent.visible-width - 6px; height: max(24px,self.preferred-height + 5px); wrap: char-wrap;
             }
         }
+        if Ui.read-busy || Ui.read-error != "" || (!Ui.visual && Ui.read-lines.length == 0): Rectangle {
+            background: Ui.read-image.width > 0 ? T.float-bg.with-alpha(0.82) : transparent;
+            Label { height: 32px; horizontal-alignment: center;
+                color: Ui.read-error == "" ? T.secondary : T.danger;
+                text: Ui.read-error != "" ? Ui.read-error : Ui.read-busy ? "正在加载…" : "空文件"; }
+        }
     }
+    if Ui.visual && (Ui.read-total > 0 || Ui.read-busy): PreviewBar { y: parent.height - 50px; }
 }

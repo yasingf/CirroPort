@@ -34,7 +34,11 @@ fn main() {
     slint_build::compile_with_config("ui/shell.slint", config).expect("compile desktop UI");
     if env::var("CARGO_CFG_TARGET_OS").unwrap() == "macos" {
         println!("cargo:rerun-if-changed=src/platform/glass.m");
+        println!("cargo:rerun-if-changed=src/reader/pdf/quartz.m");
+        println!("cargo:rustc-link-lib=framework=CoreGraphics");
+        println!("cargo:rustc-link-lib=framework=CoreFoundation");
         cc::Build::new()
+            .file("src/reader/pdf/quartz.m")
             .file("src/platform/glass.m")
             .flag("-fobjc-arc")
             .compile("cirro_glass");

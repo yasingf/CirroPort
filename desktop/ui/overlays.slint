@@ -102,7 +102,10 @@ export component Overlay inherits Rectangle {
         }
     }
     if Ui.modal == 6: ShareDialog {}
-    if Ui.modal == 7: ReaderDialog {}
+    if Ui.modal == 7: ReaderDialog {
+        width: min(parent.width - 54px, Ui.visual ? 1080px : 808px);
+        height: min(parent.height - 46px, Ui.visual ? 862px : 680px);
+    }
     if Ui.modal > 0 && Ui.modal < 5: Card {
         width: 420px; height: Ui.modal == 4 ? 145px : 202px; background: T.float-bg;
         VerticalLayout {

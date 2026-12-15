@@ -272,13 +272,18 @@ impl Drive for Example {
     }
     fn list(&self, location: Directory) -> Listing<'_> {
         Box::pin(async move {
-            let mut entries = if let Some(folder) = location.folder {
-                vec![Entry {
-                    id: format!("{folder}/notes"),
-                    name: "README.txt".into(),
-                    kind: ItemKind::File { bytes: 2048 },
-                    modified: None,
-                }]
+            let mut entries: Vec<Entry> = if let Some(folder) = location.folder {
+                reader::SAMPLES
+                    .iter()
+                    .map(|(name, bytes)| Entry {
+                        id: format!("{folder}/{name}"),
+                        name: (*name).into(),
+                        kind: ItemKind::File {
+                            bytes: bytes.len() as u64,
+                        },
+                        modified: None,
+                    })
+                    .collect()
             } else {
                 EXAMPLES[self.0]
                     .iter()
@@ -336,6 +341,11 @@ pub fn describe(entry: &Entry, demo: bool, local: bool) -> FileRow {
                 "mp4" | "m4v" | "mkv" | "webm" | "avi" | "mov" | "wmv" | "flv" | "ts" => {
                     ("video", "视频")
                 }
+                "jpg" | "jpeg" | "jfif" | "png" | "gif" | "webp" | "bmp" => ("image", "图片"),
+                "docx" => ("docx", "Word 文档"),
+                "pdf" => ("pdf", "PDF 文档"),
+                "xlsx" => ("xlsx", "Excel 工作簿"),
+                "pptx" => ("pptx", "PowerPoint 演示文稿"),
                 ext if reader::is_text(ext) => ("text", "文本"),
                 "zip" | "7z" | "gz" | "rar" | "tar" | "zst" => ("zip", "压缩文件"),
                 _ => ("doc", "文件"),

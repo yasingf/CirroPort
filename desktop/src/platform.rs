@@ -133,6 +133,9 @@ pub fn capture(w: &Shell, dir: String) {
         (0, 0),
         (7, 4),
         (7, 5),
+        (0, 0),
+        (0, 0),
+        (0, 0),
     ]
     .into_iter()
     .enumerate()
@@ -180,7 +183,7 @@ pub fn capture(w: &Shell, dir: String) {
                     ui.set_quota("获取失败".into());
                     ui.set_capacity(0.);
                 }
-                if matches!(idx, 8 | 11 | 12 | 13 | 16) {
+                if matches!(idx, 8 | 11 | 12 | 13 | 16 | 19..=21) {
                     let temp = w.as_weak();
                     slint::Timer::single_shot(std::time::Duration::from_millis(220), move || {
                         let Some(w) = temp.upgrade() else { return };
@@ -194,7 +197,7 @@ pub fn capture(w: &Shell, dir: String) {
                             ui.invoke_select(0, false, false, false);
                         } else if idx == 12 {
                             ui.invoke_command("share".into());
-                        } else if idx == 13 {
+                        } else if idx == 13 || idx >= 19 {
                             ui.invoke_activate(0);
                             let weak = w.as_weak();
                             slint::Timer::single_shot(
@@ -202,7 +205,17 @@ pub fn capture(w: &Shell, dir: String) {
                                 move || {
                                     if let Some(w) = weak.upgrade() {
                                         if w.global::<Ui>().get_demo() {
-                                            w.global::<Ui>().invoke_activate(0);
+                                            let kind = match idx {
+                                                19 => "image",
+                                                20 => "docx",
+                                                21 => "pdf",
+                                                _ => "text",
+                                            };
+                                            if let Some(row) =
+                                                w.get_files().iter().position(|f| f.kind == kind)
+                                            {
+                                                w.global::<Ui>().invoke_activate(row as i32);
+                                            }
                                         }
                                     }
                                 },
@@ -211,6 +224,11 @@ pub fn capture(w: &Shell, dir: String) {
                             ui.invoke_command("download".into());
                         }
                     });
+                }
+                if idx >= 19 {
+                    let theme = w.global::<CirroTheme>();
+                    theme.set_appearance(if idx == 19 { 1 } else { 0 });
+                    theme.set_palette_index(if idx == 19 { 2 } else { 0 });
                 }
                 if idx == 2 {
                     w.global::<CirroTheme>().set_appearance(1);
@@ -221,7 +239,8 @@ pub fn capture(w: &Shell, dir: String) {
                     w.global::<CirroTheme>().set_palette_index(1);
                 }
                 let weak = w.as_weak();
-                slint::Timer::single_shot(std::time::Duration::from_millis(875), move || {
+                let delay = if idx == 21 { 2600 } else { 875 };
+                slint::Timer::single_shot(std::time::Duration::from_millis(delay), move || {
                     let Some(w) = weak.upgrade() else { return };
                     if !w.global::<Ui>().get_demo()
                         || w.global::<Ui>().get_configure_lock()
@@ -242,7 +261,7 @@ pub fn capture(w: &Shell, dir: String) {
                             image::ColorType::Rgba8,
                         );
                     }
-                    if idx == 18 {
+                    if idx == 21 {
                         let _ = slint::quit_event_loop();
                     }
                 });
