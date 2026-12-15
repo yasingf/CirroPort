@@ -1,0 +1,159 @@
+import { CirroTheme as T } from "@theme";
+import { Ui } from "state.slint";
+
+export component Label inherits Text {
+    color: T.ink;
+    font-size: 13px;
+    vertical-alignment: center;
+    overflow: elide;
+}
+export component Note inherits Label { color: T.secondary; font-size: 11px; }
+export component Line inherits Rectangle { height: 1px; background: T.line; }
+export component Icon inherits Image {
+    in property <color> ink: T.aux;
+    width: 16px; height: 16px; colorize: ink; image-fit: contain;
+}
+export component Pill inherits Rectangle {
+    in property <string> label;
+    in property <image> glyph;
+    in property <bool> has-icon;
+    in property <bool> primary;
+    in property <bool> active;
+    in property <bool> danger;
+    in property <bool> plain;
+    in property <bool> enabled: true;
+    in property <string> action;
+    in property <length> size: 12px;
+    callback clicked;
+    accessible-role: button;
+    accessible-label: label == "" ? action : label;
+    accessible-action-default => { if (root.enabled) { root.clicked(); if (action != "") { Ui.command(action); } } }
+    property <color> ink: danger ? T.danger : primary ? T.on-action : active || touch.has-hover ? T.accent : T.ink;
+    height: 31px; width: label == "" ? self.height : txt.preferred-width + (has-icon ? 46px : 28px);
+    opacity: enabled ? 1 : 0.45;
+    // Keep the touch target stable while the background is pressed.
+    Rectangle {
+        property <length> shrink: touch.pressed && !T.reduce-motion ? 1px : 0px;
+        x: shrink; y: shrink; width: root.width - 2*shrink; height: root.height - 2*shrink;
+        background: root.primary ? (touch.has-hover ? T.accent : T.action)
+                    : root.active ? T.soft : touch.has-hover ? T.hover : root.plain ? transparent : T.card;
+        border-radius: 999px;
+        border-width: root.plain && !root.active ? 0px : 1px;
+        border-color: root.active ? T.rim : root.primary ? T.stroke.with-alpha(0.25) : T.line;
+        animate shrink, background { duration: T.press; easing: ease-out; }
+    }
+    if has-icon: Icon {
+        x: root.label == "" ? (root.width - self.width)/2 : 12px;
+        source: root.glyph; ink: root.ink; width: 15px; height: 15px;
+    }
+    txt := Label {
+        x: root.has-icon ? 30px : 0px; width: root.has-icon ? max(0px, root.width - 40px) : root.width;
+        text: root.label; color: root.ink; font-weight: 600; font-size: root.size; horizontal-alignment: center;
+    }
+    touch := TouchArea {
+        enabled: root.enabled; mouse-cursor: pointer;
+        clicked => { root.clicked(); if (root.action != "") { Ui.command(root.action); } }
+    }
+}
+export component Segments inherits Rectangle {
+    in property <[string]> options;
+    in property <int> current;
+    in property <bool> swatches;
+    in property <bool> icons;
+    callback pick(int);
+    height: 34px; border-radius: 999px;
+    background: T.input; border-width: 1px; border-color: T.line;
+    property <length> unit: (self.width - 6px) / max(1, options.length);
+    Rectangle {
+        x: 3px + root.current * root.unit; y: 3px; width: root.unit; height: parent.height - 6px;
+        background: T.dark ? T.soft : #ffffffde; border-radius: 999px;
+        border-width: 1px; border-color: T.rim;
+        drop-shadow-color: T.ink.with-alpha(0.08); drop-shadow-blur: 6px; drop-shadow-offset-y: 2px;
+        animate x, width { duration: T.spring; easing: cubic-bezier(0.32, 1.32, 0.54, 1); }
+    }
+    for label[i] in root.options : Rectangle {
+        x: 3px + i * root.unit; width: root.unit;
+        if hover.has-hover && i != root.current: Rectangle { height: parent.height - 6px; border-radius: 999px; background: T.hover; }
+        if root.swatches : Rectangle {
+            width: 10px; height: 10px; x: max(5px,(parent.width - 40px)/2); border-radius: 999px;
+            background: i == 0 ? T.swatch0 : i == 1 ? T.swatch1 : i == 2 ? T.swatch2 : T.swatch3;
+        }
+        if !root.icons: Label {
+            x: root.swatches ? 13px : 0px; width: parent.width - self.x;
+            text: label; color: i == root.current ? T.accent : T.secondary;
+            horizontal-alignment: center; font-size: 12px; font-weight: i == root.current ? 650 : 500;
+        }
+        if root.icons: Icon {
+            source: i == 0 ? @image-url("../assets/icons/list.svg") : i == 1 ? @image-url("../assets/icons/grid.svg") : @image-url("../assets/icons/columns.svg");
+            ink: i == root.current ? T.accent : T.secondary;
+        }
+        hover := TouchArea { mouse-cursor: pointer; clicked => { root.pick(i); } }
+    }
+}
+export component GlassSwitch inherits Rectangle {
+    in property <bool> checked; callback toggled();
+    width: 44px; height: 25px; border-radius: 999px;
+    background: checked ? T.action : T.secondary.with-alpha(0.23);
+    border-width: 1px; border-color: checked ? T.rim : T.line;
+    animate background { duration: T.press; }
+    Rectangle {
+        background: #ffffffee; border-radius: 999px;
+        x: root.checked ? root.width - self.width - 3px : 3px;
+        width: tap.pressed && !T.reduce-motion ? 23px : 19px; height: 19px;
+        animate x, width { duration: T.fold; easing: cubic-bezier(0.32, 1.35, 0.54, 1); }
+    }
+    tap := TouchArea { mouse-cursor: pointer; clicked => { root.toggled(); } }
+}
+export component Check inherits Rectangle {
+    in property <bool> checked;
+    in property <bool> mixed;
+    callback clicked();
+    width: 16px; height: 16px; border-radius: 999px;
+    background: checked || mixed ? T.accent : transparent;
+    border-width: 1px; border-color: checked || mixed || tap.has-hover ? T.accent : T.secondary.with-alpha(0.28);
+    if checked || mixed: Icon {
+        source: root.mixed ? @image-url("../assets/icons/minus.svg") : @image-url("../assets/icons/check.svg");
+        width: 12px; height: 12px; ink: T.on-action;
+    }
+    tap := TouchArea { x: -4px; y: -4px; width: 24px; height: 24px; mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+export component Meter inherits Rectangle {
+    in property <float> amount;
+    height: 4px; border-radius: 999px; background: T.line;
+    Rectangle {
+        x: 0; width: max(0px, min(1,root.amount)*parent.width); border-radius: 999px;
+        background: @linear-gradient(90deg,T.accent,T.bright,T.primary);
+        animate width { duration: T.fold; }
+    }
+}
+export component Input inherits Rectangle {
+    in-out property <string> value;
+    in property <string> hint;
+    in property <bool> secret;
+    in property <bool> search;
+    callback edited(string);
+    callback accepted();
+    public function focus-input() { field.focus(); }
+    height: search ? 32px : 39px;
+    background: T.input; border-radius: 999px;
+    border-color: field.has-focus ? T.accent : T.line; border-width: 1px;
+    if search: Icon { x: 12px; width: 14px; height: 14px; source: @image-url("../assets/icons/search.svg"); }
+    field := TextInput {
+        x: root.search ? 34px : 16px; width: root.width - self.x - (root.search && root.width > 168px ? 66px : 14px);
+        height: parent.height; text <=> root.value; color: T.ink;
+        font-size: 12px; vertical-alignment: center; single-line: true;
+        input-type: root.secret ? InputType.password : InputType.text;
+        selection-background-color: T.accent;
+        edited => { root.edited(self.text); }
+        accepted => { root.accepted(); }
+    }
+    if value == "": Label { x: field.x; width: field.width; text: root.hint; color: T.secondary; font-size: 12px; }
+    if search && root.width > 168px: Rectangle {
+        width: 54px; x: root.width - 62px; height: 20px; border-radius: 999px;
+        background: T.line; border-width: 1px; border-color: T.line;
+        Note { text: T.mac ? "⌘ K" : "Ctrl K"; horizontal-alignment: center; font-weight: 600; }
+    }
+}
+export component Card inherits Rectangle {
+    border-radius: 12px; background: T.card; border-width: 1px; border-color: T.stroke;
+}

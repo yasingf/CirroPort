@@ -1,0 +1,199 @@
+{
+  "$schema": "https://tr.designtokens.org/format/",
+  "meta": {
+    "appName": "CirroPort",
+    "version": "3.0.0-final",
+    "status": "User Confirmed — Ready for Engineering Implementation",
+    "platforms": [
+      "Windows 11 (Frosted Glass: Acrylic / Mica)",
+      "macOS 26 Tahoe (Liquid Glass)"
+    ],
+    "designPhilosophy": "玻璃是底，图标是路标；Apple HIG 同心曲率 + 全圆角毛玻璃胶囊控件 + 纯彩光学琉璃云帆图标（零拟物、零白灰）"
+  },
+  "appIcon": {
+    "selectedVariant": "3D · 深海琉璃 × 晴青翡翠帆（云帆入港）",
+    "canonicalPath": "cirroport.png",
+    "resolution": "640x640 RGBA PNG (Blender 5.3 Cycles 112 samples, 95mm persp, AgX Punchy)",
+    "colorRules": "零白色、零灰色；深海蓝青窑变底 (#041E3A -> #094A73 -> #107E8E) + 发光晴青主帆 (#22C8E8) + 翡翠碧绿副帆 (#42D9A8) + 蔚蓝港岸 (#1DB8D8)",
+    "usage": "Windows 任务栏/标题栏/安装包 (.ico)、macOS Dock/.icns、登录页与详情预览主视觉；小尺寸 UI 内部图标一律使用干净 24x24 圆角单线图标，不做玻璃小方块底盒。"
+  },
+  "iconography": {
+    "grid": "24x24",
+    "strokeWidth": "1.85px (1.75px - 2px)",
+    "strokeCap": "round",
+    "strokeJoin": "round",
+    "defaultStrokeLight": "var(--icon)",
+    "activeStrokeLight": "var(--icon-active)",
+    "fileIcons": {
+      "folder": "淡主题主色填充 (var(--primary-soft)) + 深主色描边 (var(--primary-deep))，无背景方盒",
+      "regularFile": "单线折角文档轮廓 (var(--icon))",
+      "video": "单线文档轮廓 + 中央播放三角",
+      "archive": "单线圆角轮廓 + 中央拉链齿与拉头"
+    },
+    "transferStatusShapes": {
+      "downloading": "向下箭头 + 底托 (var(--icon-active))",
+      "uploading": "向上箭头 + 底托 (var(--icon-active))",
+      "paused": "双竖条圆角矩形 (var(--icon))",
+      "completed": "圆环内对勾 (var(--primary-deep))",
+      "failed": "圆角三角感叹号 (var(--red))"
+    },
+    "trayAndMenuBarSpeed": "无任何背景底盒，仅单线向下箭头 (13px) + 等宽数字速率 (tabular-nums)，点击弹出毛玻璃/液态玻璃后台传输浮窗"
+  },
+  "themes": {
+    "appearanceModes": [
+      "light",
+      "dark",
+      "auto"
+    ],
+    "palettes": {
+      "haiqing": {
+        "id": "celadon",
+        "label": "海青",
+        "default": true,
+        "light": {
+          "bgBase": "#D8E3E7",
+          "textPrimary": "#1F2F31",
+          "textSecondary": "#617172",
+          "textAux": "#5E616D",
+          "primary": "#92B3A5",
+          "primaryDeep": "#43695C",
+          "primarySoft": "rgba(146, 179, 165, 0.24)",
+          "accent": "#08738B",
+          "accentBright": "#22A2C3",
+          "accentGlass": "rgba(8, 115, 139, 0.80)",
+          "accentSoft": "rgba(34, 162, 195, 0.14)",
+          "accentBorder": "rgba(8, 115, 139, 0.24)"
+        },
+        "dark": {
+          "textPrimary": "#EAF2F4",
+          "textSecondary": "#A9BDC1",
+          "textAux": "#83989E",
+          "primary": "#92B3A5",
+          "primaryDeep": "#B8D7C9",
+          "primarySoft": "rgba(146, 179, 165, 0.22)",
+          "accent": "#38BCDB",
+          "accentBright": "#53CAE6",
+          "accentGlass": "rgba(56, 188, 219, 0.78)",
+          "accentSoft": "rgba(34, 162, 195, 0.22)",
+          "accentBorder": "rgba(83, 202, 230, 0.30)"
+        }
+      },
+      "songlv": {
+        "id": "bamboo",
+        "label": "松绿",
+        "light": {
+          "bgBase": "#E3EAE4",
+          "textPrimary": "#1C2C24",
+          "textSecondary": "#54665C",
+          "textAux": "#56615B",
+          "primary": "#7B9E87",
+          "primaryDeep": "#255B49",
+          "primarySoft": "rgba(123, 158, 135, 0.26)",
+          "accent": "#1D6B57",
+          "accentBright": "#2E8B72",
+          "accentGlass": "rgba(29, 107, 87, 0.82)",
+          "accentSoft": "rgba(46, 139, 114, 0.14)",
+          "accentBorder": "rgba(29, 107, 87, 0.26)"
+        },
+        "dark": {
+          "primary": "#7B9E87",
+          "primaryDeep": "#A9CEB7",
+          "accent": "#4EC4A2",
+          "accentBright": "#67D6B6",
+          "accentGlass": "rgba(78, 196, 162, 0.78)",
+          "accentSoft": "rgba(78, 196, 162, 0.20)"
+        }
+      },
+      "lanlan": {
+        "id": "indigo",
+        "label": "岚蓝",
+        "light": {
+          "bgBase": "#E6EBF2",
+          "textPrimary": "#1C2433",
+          "textSecondary": "#536073",
+          "textAux": "#4C5466",
+          "primary": "#8CA3C4",
+          "primaryDeep": "#35527D",
+          "primarySoft": "rgba(140, 163, 196, 0.26)",
+          "accent": "#214B88",
+          "accentBright": "#3B6EB5",
+          "accentGlass": "rgba(33, 75, 136, 0.82)",
+          "accentSoft": "rgba(59, 110, 181, 0.14)",
+          "accentBorder": "rgba(33, 75, 136, 0.26)"
+        },
+        "dark": {
+          "primary": "#8CA3C4",
+          "primaryDeep": "#B5CAE6",
+          "accent": "#6EA4EC",
+          "accentBright": "#89B7F5",
+          "accentGlass": "rgba(110, 164, 236, 0.80)",
+          "accentSoft": "rgba(110, 164, 236, 0.22)"
+        }
+      },
+      "taoyou": {
+        "id": "amber",
+        "label": "陶釉",
+        "light": {
+          "bgBase": "#EFEAE2",
+          "textPrimary": "#2E2520",
+          "textSecondary": "#6A5E55",
+          "textAux": "#69605B",
+          "primary": "#B59876",
+          "primaryDeep": "#7A5C3A",
+          "primarySoft": "rgba(181, 152, 118, 0.28)",
+          "accent": "#9E452D",
+          "accentBright": "#C46347",
+          "accentGlass": "rgba(158, 69, 45, 0.82)",
+          "accentSoft": "rgba(196, 99, 71, 0.14)",
+          "accentBorder": "rgba(158, 69, 45, 0.26)"
+        },
+        "dark": {
+          "primary": "#B59876",
+          "primaryDeep": "#DFC5A6",
+          "accent": "#E08266",
+          "accentBright": "#ED9980",
+          "accentGlass": "rgba(224, 130, 102, 0.80)",
+          "accentSoft": "rgba(224, 130, 102, 0.22)"
+        }
+      }
+    }
+  },
+  "geometry": {
+    "windows11": {
+      "concentricLaw": "R_window (20px) = R_panel (12px) + padding (8px)",
+      "windowRadius": "20px",
+      "panelGap": "8px",
+      "sidebarRadius": "12px",
+      "canvasRadius": "12px",
+      "cardAndGroupRadius": "12px",
+      "fileRowRadius": "10px",
+      "navItemRadius": "9px",
+      "popoverRadius": "14px (items 8px)",
+      "controlsAndButtons": "999px (full capsule: search bar, Ctrl K pill, account pill, all header/action buttons, segmented tracks & sliding thumbs, steppers, toggles, bottom batch action bar, circular checkboxes)",
+      "titlebarHeight": "46px",
+      "sidebarWidth": "224px",
+      "inspectorWidth": "248px (fixed-width inner container inside animated outer width wrapper to prevent vertical text reflow during collapse)"
+    },
+    "macOS": {
+      "concentricLaw": "R_window (24px) = R_sidebar (14px) + inset (10px)",
+      "windowRadius": "24px",
+      "sidebarInset": "10px",
+      "sidebarRadius": "14px",
+      "sidebarWidth": "240px",
+      "navItemHeight": "30px (line-height: 1, synced liquid-nav-bg pill)",
+      "floatingToolbar": "borderless floating Liquid Glass capsules; fluid search (flex: 1 1 176px, min 108px, max 224px); flex-shrink: 0 on all icon/pill buttons",
+      "controlsAndButtons": "999px (full Liquid Glass capsules & circular checkboxes)",
+      "millerColumns": "full-bleed transparent canvas with hairline vertical divider only (no boxed card border)",
+      "inspectorWidth": "248px (fixed-width inner container, collapsible via toolbar button or close icon)"
+    }
+  },
+  "motion": {
+    "segmentSliderSpring": "cubic-bezier(0.32, 1.32, 0.54, 1), 360ms (Win11) / cubic-bezier(0.32, 1.38, 0.52, 1), 380ms (macOS), with brief 170ms scaleX(1.05) scaleY(0.94) droplet morph",
+    "navIndicatorSpring": "cubic-bezier(0.34, 1.42, 0.64, 1), 420ms",
+    "toggleThumbSpring": "cubic-bezier(0.32, 1.35, 0.54, 1), 300ms with active thumb stretch",
+    "inspectorCollapse": "width 300ms cubic-bezier(0.1, 0.9, 0.2, 1), opacity 220ms ease",
+    "viewReveal": "translateY(8px -> 0) + opacity 0 -> 1, 240-320ms",
+    "buttonPress": "transform: scale(0.95-0.97), 140-160ms",
+    "reducedMotion": "Respect OS prefers-reduced-motion: reduce (fade only, no spring overshoot)"
+  }
+}

@@ -1,3 +1,5 @@
+import { CirroTheme } from "@theme";
+import { Pill } from "controls.slint";
 import { AboutSlint } from "std-widgets.slint";
 
 // Use strings for 64-bit IDs and sizes. Slint's int is signed 32-bit.
@@ -12,6 +14,8 @@ export struct FileRow {
 // Development host only. Keep the bindings when the approved layout arrives.
 export component Shell inherits Window {
     title: "CirroPort";
+    background: CirroTheme.surface;
+    icon: @image-url("../assets/cirroport.png");
     preferred-width: 480px;
     preferred-height: 280px;
 

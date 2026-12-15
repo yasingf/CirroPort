@@ -1,0 +1,79 @@
+export struct FileRow {
+    id: string, name: string, is-folder: bool, locator: string, bytes: string,
+    size: string, stamp: string, kind: string, description: string, status: string,
+    selected: bool, tag: int,
+}
+export struct Job {
+    row-id: int, name: string, caption: string, detail: string, state: string,
+    amount: float, action: string,
+}
+export global Ui {
+    // 0..2 providers, 3 local, 4 downloads, 5 uploads, 6 backup, 7 settings
+    in-out property <int> page;
+    in-out property <bool> demo;
+    in-out property <bool> login;
+    in-out property <bool> inspector: true;
+    in-out property <bool> sidebar: true;
+    in-out property <bool> file-page: page < 4;
+    in-out property <int> tag: -1;
+    in-out property <int> view;
+    in-out property <int> modal;
+    in-out property <string> modal-title;
+    in-out property <string> field;
+    in-out property <int> settings;
+    in-out property <int> queue;
+    in-out property <int> overlay;
+    in-out property <string> query;
+    in-out property <string> toast;
+    in-out property <string> username: "登录";
+    in-out property <[string]> accounts;
+    in-out property <string> quota: "未登录";
+    in-out property <float> capacity;
+    in-out property <string> speed: "0 B/s";
+    in-out property <string> folder;
+    in-out property <bool> has-parent;
+    in-out property <[FileRow]> rows;
+    in-out property <[string]> ancestors;
+    in-out property <FileRow> current;
+    in-out property <int> count;
+    in-out property <string> summary;
+    in-out property <string> failure;
+    in-out property <bool> busy;
+    in-out property <bool> more;
+    in-out property <bool> connected;
+    in-out property <[Job]> jobs;
+    in-out property <string> download-count;
+    in-out property <string> upload-count;
+    in-out property <bool> paused;
+    in-out property <bool> backup-enabled: true;
+    in-out property <string> backup-source;
+    in-out property <string> last-run;
+    in-out property <string> path;
+    in-out property <[bool]> switches;
+    in-out property <[int]> steps;
+    in-out property <int> conflict;
+    in-out property <int> interval: 1;
+    in-out property <int> network;
+    in-out property <int> auth;
+    in-out property <int> qr-state;
+    in-out property <image> qr;
+    in-out property <string> auth-note;
+    in-out property <bool> verifying;
+    in-out property <string> cookie;
+    in-out property <string> password;
+    in-out property <string> code;
+    in-out property <bool> locked;
+    in-out property <string> heading: ["百度网盘","夸克网盘","123云盘","本地文件","下载中","上传与离线","自动备份","系统设置"][page];
+    in-out property <[string]> groups: ["外观与通用","账号与配额","下载与上传","安全与加密","自动备份","网络与关于"];
+    out property <string> subtitle: page == 7 ? "设置 / " + groups[settings] : page == 6 ? "备份任务与执行记录" : page == 5 ? ["上传队列","离线下载","转存与分享"][queue] : page == 4 ? "传输 / 下载任务" : folder;
+    callback command(string);
+    callback navigate(int);
+    callback select(int, bool, bool, bool);
+    callback activate(int);
+    callback job-action(int);
+    callback choose-account(int);
+    callback step(int, int);
+    callback toggle(int);
+    callback search(string);
+    callback window-action(string);
+}

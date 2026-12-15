@@ -1,0 +1,28 @@
+import { Palette } from "std-widgets.slint";
+export enum PaletteId { haiqing, songlv, lanlan, taoyou }
+export global CirroTheme {
+    in-out property <int> palette-index;
+    out property <PaletteId> palette-id: palette-index == 1 ? PaletteId.songlv : palette-index == 2 ? PaletteId.lanlan : palette-index == 3 ? PaletteId.taoyou : PaletteId.haiqing;
+    in-out property <int> appearance: 2;
+    in-out property <int> material;
+    in-out property <bool> mac;
+    in-out property <bool> reduce-motion;
+    in-out property <bool> native-glass;
+    out property <bool> dark: appearance == 1 || (appearance == 2 && Palette.color-scheme == ColorScheme.dark);
+    // GENERATED_COLORS
+    out property <color> surface: dark ? #19292f : #edf3f5;
+    out property <color> card: dark ? #34474ec7 : #ffffffba;
+    out property <color> input: dark ? #10191d8c : #ffffffa8;
+    out property <color> float-bg: dark ? #25353af9 : #f7fafbfa;
+    out property <color> stroke: dark ? #e4f4ff28 : #ffffffdb;
+    out property <color> line: ink.with-alpha(0.11);
+    out property <color> hover: accent.with-alpha(dark ? 0.18 : 0.08);
+    out property <color> danger: dark ? #ff8e88 : #bf403c;
+    out property <color> on-action: dark ? #091d23 : #ffffff;
+    out property <length> inset: mac ? 10px : 8px;
+    out property <length> panel-radius: mac ? 14px : 12px;
+    out property <length> side: mac ? 240px : 224px;
+    out property <duration> spring: reduce-motion ? 0ms : mac ? 380ms : 360ms;
+    out property <duration> fold: reduce-motion ? 0ms : 300ms;
+    out property <duration> press: reduce-motion ? 0ms : 145ms;
+}
