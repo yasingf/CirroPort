@@ -86,7 +86,8 @@ export component ReaderDialog inherits Card {
     }
     if video && Ui.player-url != "": Rectangle {
         CopyField { x: 24px; y: 89px; width: parent.width - 48px; button: "复制播放地址"; value: Ui.player-url; }
-        Note { x: 24px; y: 150px; height: 21px; text: "仅本机可用。关闭此窗口后停止读取视频。"; }
+        Note { x: 24px; y: 150px; height: 21px; text: "按需读取视频，仅本机可用。关闭窗口后停止传输。"; }
     }
+    if video && Ui.player-url != "": Pill { x: 24px; y: parent.height - 54px; label: "切换播放器"; action: "players"; }
     if video: Pill { x: parent.width - self.width - 24px; y: parent.height - 54px; label: Ui.player-url != "" ? "结束播放" : "关闭"; action: "escape"; primary: true; }
 }

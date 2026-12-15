@@ -5,12 +5,14 @@ mod download;
 mod drives;
 mod platform;
 mod player;
+mod players;
 mod preferences;
 mod preview;
 mod reader;
 mod session;
 mod share;
 mod transfer;
+mod vault;
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
@@ -53,6 +55,15 @@ pub fn run(drive: Option<Arc<dyn Drive>>) -> Result<(), Box<dyn std::error::Erro
         preferences::reset(&window);
     } else {
         preferences::load(&window);
+        if drive.is_none() && !controller.open_profile() {
+            rfd::MessageDialog::new()
+                .set_title("CirroPort")
+                .set_description(
+                    "无法打开本机资料。请关闭其他正在运行的 CirroPort 窗口，或检查目录权限。",
+                )
+                .show();
+            return Ok(());
+        }
     }
     if drive.is_some() {
         controller.select(drive);
@@ -68,6 +79,9 @@ pub fn run(drive: Option<Arc<dyn Drive>>) -> Result<(), Box<dyn std::error::Erro
     let result = window.run();
     controller.reader.stop(&window);
     controller.cancel();
+    for account in controller.accounts.borrow().iter() {
+        controller.stop_downloads(account, false);
+    }
     runtime.shutdown_background();
     Ok(result?)
 }
@@ -86,6 +100,7 @@ struct Controller {
     selected: RefCell<HashSet<String>>,
     anchor: Cell<Option<usize>>,
     history: RefCell<Vec<(String, Option<String>)>>,
+    profile: RefCell<Option<vault::Profile>>,
     accounts: RefCell<Vec<session::Account>>,
     active: Cell<usize>,
     auth_job: RefCell<Option<AbortHandle>>,
@@ -115,6 +130,7 @@ impl Controller {
             selected: Default::default(),
             anchor: Default::default(),
             history: Default::default(),
+            profile: Default::default(),
             accounts: Default::default(),
             active: Default::default(),
             auth_job: Default::default(),

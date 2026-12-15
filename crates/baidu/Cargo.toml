@@ -9,3 +9,6 @@ publish.workspace = true
 cirroport-core.workspace = true
 tokio.workspace = true
 cirroport-engine = { path = "../../backend" }
+
+[dev-dependencies]
+tempfile = "3"

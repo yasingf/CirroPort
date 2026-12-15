@@ -29,9 +29,12 @@ impl Controller {
         let c = self.clone();
         ui.on_job_action(move |idx| c.task_action(idx));
         let c = self.clone();
+        ui.on_choose_player(move |idx| c.choose_player(idx));
+        let c = self.clone();
         ui.on_choose_account(move |idx| {
             if idx >= 0 && (idx as usize) < c.accounts.borrow().len() {
                 c.active.set(idx as usize);
+                c.remember_accounts();
                 c.reset_tasks();
                 c.navigate(0);
             }
@@ -366,6 +369,8 @@ impl Controller {
         if key == "escape" {
             if ui.get_overlay() != 0 {
                 ui.set_overlay(0);
+            } else if ui.get_modal() == 9 && !ui.get_player_url().is_empty() {
+                ui.set_modal(8);
             } else if ui.get_modal() != 0 {
                 self.reader.stop(&window);
                 ui.set_modal(0);
@@ -402,6 +407,7 @@ impl Controller {
                 let idx = self.rows.iter().position(|r| r.selected).unwrap_or(0);
                 self.activate(idx);
             }
+            "players" => players::show(&window),
             "read-file" => self.preview_file(),
             "preview-more" => self.load_preview(),
             "more" if ui.get_file_page() => window.invoke_load_more(),
@@ -431,8 +437,14 @@ impl Controller {
                     ui.set_accounts(Default::default());
                     preferences::reset(&window);
                 } else {
-                    self.account_list();
                     preferences::load(&window);
+                    if !self.open_profile() {
+                        ui.set_demo(true);
+                        preferences::reset(&window);
+                        self.notify("无法打开本机资料，请关闭其他 CirroPort 窗口后重试");
+                        return;
+                    }
+                    self.account_list();
                 }
                 platform::backdrop(&window);
                 self.reset_tasks();

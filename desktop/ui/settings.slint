@@ -1,20 +1,21 @@
 import { ScrollView } from "std-widgets.slint";
 import { CirroTheme as T } from "@theme";
 import { Ui } from "state.slint";
-import { Label, Note, Card, Line, Icon, GlassSwitch, Pill, Segments } from "controls.slint";
+import { Label, Note, Card, Line, Icon, GlassSwitch, Pill, Segments, Input } from "controls.slint";
 
 component Setting inherits Rectangle {
     in property <string> label;
     in property <bool> last;
+    in property <length> inset: 18px;
     height: 60px;
-    Label { x: 18px; text: root.label; font-weight: 550; }
+    Label { x: root.inset; y: 0; height: root.height; text: root.label; font-weight: 550; }
     if !last: Line { x: 16px; width: root.width - 32px; y: root.height - 1px; }
     @children
 }
 component SwitchRow inherits Setting {
     in property <int> idx;
     GlassSwitch {
-        x: root.width - 62px;
+        x: root.width - self.width - root.inset;
         checked: Ui.switches[root.idx];
         toggled => { Ui.toggle(root.idx); }
     }
@@ -22,10 +23,32 @@ component SwitchRow inherits Setting {
 component Stepper inherits Setting {
     in property <int> idx;
     in property <string> suffix;
+    property <int> value: Ui.steps[root.idx];
+    changed value => { if editor.text != "" + root.value { editor.text = "" + root.value; } }
     Rectangle {
-        x: root.width - 154px; width: 136px; height: 34px; border-radius: 999px; background: T.input; border-color: T.line; border-width: 1px;
+        x: root.width - self.width - root.inset; width: 136px; height: 34px; border-radius: 999px;
+        background: T.input; border-color: editor.has-focus ? T.accent : T.line; border-width: 1px;
         Pill { x: 3px; height: 28px; label: ""; glyph: @image-url("../assets/icons/minus.svg"); has-icon: true; clicked => { Ui.step(root.idx,-1); } }
-        Label { x: 32px; width: 72px; text: Ui.steps[root.idx]+root.suffix; horizontal-alignment: center; color: T.accent; font-weight: 650; }
+        editor := TextInput {
+            x: 32px; width: 72px; y: 0; height: parent.height;
+            text: "" + root.value; horizontal-alignment: center; vertical-alignment: center;
+            color: T.accent; font-size: 13px; font-weight: 650; selection-background-color: T.accent;
+            input-type: number; single-line: true; opacity: self.has-focus ? 1 : 0;
+            accessible-label: root.label;
+            changed has-focus => { if !self.has-focus { self.text = "" + root.value; } }
+            edited => {
+                if self.text.is-float() {
+                    Ui.step(root.idx, round(clamp(self.text.to-float(),0,9999)) - root.value);
+                    if self.text.to-float() != Ui.steps[root.idx] { self.text = "" + Ui.steps[root.idx]; }
+                } else if self.text != "" { self.text = "" + root.value; }
+            }
+            accepted => { self.text = "" + root.value; self.select-all(); }
+        }
+        if !editor.has-focus: Label {
+            x: editor.x; width: editor.width; height: parent.height;
+            text: root.value + root.suffix; horizontal-alignment: center; color: T.accent; font-weight: 650;
+            TouchArea { mouse-cursor: text; clicked => { editor.focus(); editor.select-all(); } }
+        }
         Pill { x: 105px; height: 28px; label: ""; glyph: @image-url("../assets/icons/plus.svg"); has-icon: true; clicked => { Ui.step(root.idx,1); } }
     }
 }
@@ -52,9 +75,9 @@ export component Settings inherits Rectangle {
     Rectangle { x: 204px; width: 1px; background: T.line; }
     ScrollView {
         x: 222px; width: root.width - 239px; content-width: self.visible-width;
-        horizontal-scrollbar-policy: always-off; content-height: Ui.settings == 1 ? max(488px, 239px + 64px*Ui.accounts.length) : 488px;
+        horizontal-scrollbar-policy: always-off; content-height: Ui.settings == 0 && !T.mac ? 536px : Ui.settings == 1 ? max(488px, 239px + 64px*Ui.accounts.length) : 488px;
         if Ui.settings == 0: Rectangle {
-            width: root.width - 245px; height: 476px; y: 6px;
+            width: root.width - 245px; height: 520px; y: 6px;
             GroupTitle { y: 0; text: "外观与材质"; }
             Card { y: 34px; height: T.mac ? 120px : 180px;
                 Setting { y: 0; label: "外观模式";
@@ -71,10 +94,14 @@ export component Settings inherits Rectangle {
                 }
             }
             GroupTitle { y: T.mac ? 174px : 234px; text: "通用与偏好"; }
-            Card { y: T.mac ? 207px : 267px; height: 180px;
+            Card { y: T.mac ? 207px : 267px; height: 240px;
                 SwitchRow { y: 0px; label: T.mac ? "关闭窗口时保留菜单栏图标" : "关闭窗口时最小化到系统托盘"; idx: 0; }
                 SwitchRow { y: 60px; label: "记忆上次浏览的网盘目录"; idx: 1; }
-                SwitchRow { y: 120px; label: "高亮失效分享并隐藏无效操作"; idx: 2; last: true; }
+                SwitchRow { y: 120px; label: "高亮失效分享并隐藏无效操作"; idx: 2; }
+                Setting { y: 180px; label: "视频播放器"; last: true;
+                    Label { x: 114px; width: change-player.x - self.x - 12px; height: 100%; horizontal-alignment: right; text: Ui.player-name; color: T.secondary; }
+                    change-player := Pill { x: parent.width - self.width - parent.inset; label: "更改"; action: "players"; }
+                }
             }
         }
         if Ui.settings == 1: Rectangle {
@@ -145,8 +172,13 @@ export component Settings inherits Rectangle {
             Card {y: 34px; height: 240px;
                 Stepper { y: 0; label: "文件变动防抖间隔"; idx: 2; suffix: " 秒"; }
                 Stepper { y: 60px; label: "失败重试"; idx: 3; suffix: " 次"; }
-                Setting { y: 120px; label: "快照保留"; Label { width: parent.width - 18px; text: "30 天"; horizontal-alignment: right; } }
-                Setting { y: 180px; label: "全局忽略规则"; last: true; Label { width: parent.width - 18px; text: ".git, target, *.tmp"; horizontal-alignment: right; } }
+                Stepper { y: 120px; label: "快照保留"; idx: 4; suffix: " 天"; }
+                Setting { y: 180px; label: "全局忽略规则"; last: true;
+                    Input {
+                        x: parent.width - self.width - parent.inset; width: min(326px, parent.width - 160px); height: 34px;
+                        hint: "用逗号分隔，如 .git, *.tmp"; value <=> Ui.ignore-rules;
+                    }
+                }
             }
         }
         if Ui.settings == 5: Rectangle {
@@ -154,15 +186,19 @@ export component Settings inherits Rectangle {
             GroupTitle { y: 0; text: "网络与通知"; }
             Card { y: 34px; height: 120px;
                 Setting { y: 0; label: Ui.demo ? "网络代理" : "网络代理（预览）";
-                    Segments { x: parent.width - 286px; width: 268px; options: ["直连","跟随系统","SOCKS5"]; current: Ui.network; pick(i) => { Ui.network = i; } }
+                    Segments { x: parent.width - self.width - parent.inset; width: 268px; options: ["直连","跟随系统","SOCKS5"]; current: Ui.network; pick(i) => { Ui.network = i; } }
                 }
                 SwitchRow { y: 60px; label: "异常与分享失效消息提醒"; idx: 7; last: true; }
             }
             GroupTitle { y: 174px; text: "关于"; }
             Card {y: 207px; height: 60px;
                 Setting { label: "CirroPort v" + Ui.version; last: true;
-                    Pill { x: parent.width - self.width - 18px; label: "检查更新"; action: "update"; }
-                    Pill { x: parent.width - 206px; label: "许可信息"; action: "about"; }
+                    HorizontalLayout {
+                        x: parent.inset; width: parent.width - 2 * parent.inset; height: 31px;
+                        alignment: end; spacing: 6px;
+                        Pill { label: "许可信息"; action: "about"; }
+                        Pill { label: "检查更新"; action: "update"; }
+                    }
                 }
             }
         }

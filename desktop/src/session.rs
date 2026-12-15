@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 pub(super) struct Account {
     pub uid: u64,
+    remember: bool,
     pub name: String,
     space: Option<(u64, u64)>,
     quota_job: Option<AbortHandle>,
@@ -20,6 +21,9 @@ pub(super) struct Account {
 impl Account {
     fn new(user: UserAuth) -> Option<Self> {
         let uid = user.uid;
+        if uid == 0 {
+            return None;
+        }
         let name = user
             .nickname
             .clone()
@@ -29,9 +33,14 @@ impl Account {
             .used_space
             .zip(user.total_space)
             .filter(|&(_, total)| total > 0);
-        let drive = Arc::new(BaiduDrive::from_session(user).ok()?);
+        let drive = Arc::new(
+            BaiduDrive::from_session(user)
+                .ok()?
+                .with_download_store(vault::root().join("downloads/baidu")),
+        );
         Some(Self {
             uid,
+            remember: true,
             name,
             space,
             quota_job: None,
@@ -54,6 +63,60 @@ impl Drop for Account {
 }
 
 impl Controller {
+    pub(super) fn open_profile(self: &Rc<Self>) -> bool {
+        if self.profile.borrow().is_some() {
+            return true;
+        }
+        let Ok(profile) = vault::Profile::open(vault::root()) else {
+            return false;
+        };
+        let saved = profile.load();
+        self.profile.replace(Some(profile));
+        let Ok(saved) = saved else {
+            self.notify("无法读取系统保存的登录信息，请重新登录");
+            return true;
+        };
+        let accounts = saved
+            .users
+            .into_iter()
+            .filter_map(Account::new)
+            .collect::<Vec<_>>();
+        let active = accounts
+            .iter()
+            .position(|a| Some(a.uid) == saved.active_uid)
+            .unwrap_or(0);
+        let count = accounts.len();
+        self.accounts.replace(accounts);
+        self.active.set(active);
+        self.account_list();
+        for index in 0..count {
+            self.restore_downloads(index, true);
+        }
+        true
+    }
+
+    pub(super) fn remember_accounts(&self) {
+        let profile = self.profile.borrow();
+        let Some(profile) = profile.as_ref() else {
+            return;
+        };
+        let accounts = self.accounts.borrow();
+        let saved = cirroport_engine::auth::AccountsData {
+            active_uid: accounts
+                .get(self.active.get())
+                .filter(|a| a.remember)
+                .map(|a| a.uid),
+            users: accounts
+                .iter()
+                .filter(|a| a.remember)
+                .map(|a| a.drive.session().clone())
+                .collect(),
+        };
+        if profile.save(&saved).is_err() {
+            self.notify("无法更新系统保存的登录信息，请检查系统凭据存储");
+        }
+    }
+
     pub(super) fn show_quota(&self) {
         let Some(w) = self.window.upgrade() else {
             return;
@@ -234,10 +297,11 @@ impl Controller {
                 }
                 let mut accounts = self.accounts.borrow_mut();
                 if !accounts.is_empty() {
-                    self.stop_downloads(&accounts.remove(self.active.get()));
+                    self.stop_downloads(&accounts.remove(self.active.get()), true);
                 }
                 drop(accounts);
                 self.active.set(0);
+                self.remember_accounts();
                 self.account_list();
                 self.reset_tasks();
                 self.navigate(0);
@@ -336,15 +400,18 @@ impl Controller {
                         ui.set_qr_state(3);
                         ui.set_auth_note("登录未完成，请检查网络或凭证后重试".into());
                     }
-                    Progress::SignedIn(account) => {
+                    Progress::SignedIn(mut account) => {
+                        account.remember = ui.get_remember();
                         let mut accounts = c.accounts.borrow_mut();
                         if let Some(index) = accounts.iter().position(|old| old.uid == account.uid)
                         {
-                            c.stop_downloads(&accounts.remove(index));
+                            c.stop_downloads(&accounts.remove(index), false);
                         }
                         c.active.set(accounts.len());
                         accounts.push(account);
                         drop(accounts);
+                        c.remember_accounts();
+                        c.restore_downloads(c.active.get(), false);
                         c.account_list();
                         c.end_login();
                         c.reset_tasks();
@@ -444,5 +511,20 @@ impl Lock {
             self.retry_after = Some(Instant::now() + Duration::from_secs(30));
             self.failures = 0;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn remembered_account_rebuilds_without_an_entered_runtime() {
+        let user = UserAuth::new(123, "test".into(), "example".into());
+        let restored = Account::new(user).unwrap();
+        assert_eq!(restored.uid, 123);
+        assert_eq!(restored.drive.session().uid, 123);
+        assert!(restored.remember);
+        assert!(restored.drive.downloads().is_none());
     }
 }

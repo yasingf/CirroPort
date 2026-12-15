@@ -38,6 +38,7 @@ fn main() {
             .file("src/platform/glass.m")
             .flag("-fobjc-arc")
             .compile("cirro_glass");
+        println!("cargo:rustc-link-lib=framework=Security");
         println!("cargo:rustc-link-lib=framework=AppKit");
         println!("cargo:rustc-link-lib=framework=QuartzCore");
     }

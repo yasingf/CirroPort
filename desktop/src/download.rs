@@ -103,6 +103,90 @@ impl Controller {
             .collect()
     }
 
+    fn download_options(w: &Shell, destination: PathBuf) -> DownloadOptions {
+        let ui = w.global::<Ui>();
+        let step = |i| ui.get_steps().row_data(i).unwrap_or(1);
+        DownloadOptions {
+            destination,
+            concurrent: step(0) as usize,
+            threads: step(1) as usize,
+            retries: step(3) as u32,
+            conflict: match ui.get_download_conflict() {
+                1 => DownloadConflictStrategy::Skip,
+                2 => DownloadConflictStrategy::Overwrite,
+                _ => DownloadConflictStrategy::AutoRename,
+            },
+        }
+    }
+
+    pub(super) fn restore_downloads(self: &Rc<Self>, index: usize, verify: bool) {
+        let mut accounts = self.accounts.borrow_mut();
+        let Some(account) = accounts.get_mut(index) else {
+            return;
+        };
+        let drive = account.drive.clone();
+        if !verify && !drive.has_journal() {
+            return;
+        }
+        let w = self.window.unwrap();
+        let options = Self::download_options(&w, PathBuf::new());
+        let worker = drive.clone();
+        let work = self.io.spawn(async move {
+            let verified = if verify {
+                tokio::time::timeout(
+                    std::time::Duration::from_secs(12),
+                    worker.session_matches_owner(),
+                )
+                .await
+                .ok()
+                .flatten()
+            } else {
+                Some(true)
+            };
+            let report = if worker.has_journal() {
+                worker
+                    .restore_downloads(options, verified == Some(true))
+                    .await
+            } else {
+                Some(Default::default())
+            };
+            (verified, report)
+        });
+        account.submission = Some(work.abort_handle());
+        drop(accounts);
+        let weak = Rc::downgrade(self);
+        slint::spawn_local(async move {
+            let result = work.await;
+            let Some(c) = weak.upgrade() else { return };
+            let Some(window) = c.window.upgrade() else {
+                return;
+            };
+            let mut accounts = c.accounts.borrow_mut();
+            let Some(i) = accounts.iter().position(|a| Arc::ptr_eq(&a.drive, &drive)) else {
+                return;
+            };
+            accounts[i].submission = None;
+            drop(accounts);
+            if i != c.active.get() || window.global::<Ui>().get_demo() {
+                return;
+            }
+            c.poll_downloads();
+            match result {
+                Ok((Some(false), _)) => c.notify("登录已失效，请重新登录百度网盘"),
+                Ok((None, _)) => c.notify("暂时无法验证账号，联网后可手动继续下载"),
+                Ok((_, Some(r))) if r.failed + r.skipped > 0 => {
+                    c.notify("部分下载未恢复，请检查目标目录及同名文件")
+                }
+                Ok((_, Some(r))) if r.started > 0 => {
+                    c.notify(&format!("已继续 {} 个下载任务", r.started))
+                }
+                Ok((_, Some(_))) => (),
+                _ => c.notify("无法读取下载记录，请检查本机目录权限"),
+            }
+        })
+        .unwrap();
+    }
+
     pub(super) fn begin_download(self: &Rc<Self>) {
         let w = self.window.unwrap();
         let ui = w.global::<Ui>();
@@ -135,18 +219,7 @@ impl Controller {
         }
         let drive = a.drive.clone();
         let worker = drive.clone();
-        let step = |i| ui.get_steps().row_data(i).unwrap_or(1);
-        let opts = DownloadOptions {
-            destination,
-            concurrent: step(0) as usize,
-            threads: step(1) as usize,
-            retries: step(3) as u32,
-            conflict: match ui.get_download_conflict() {
-                1 => DownloadConflictStrategy::Skip,
-                2 => DownloadConflictStrategy::Overwrite,
-                _ => DownloadConflictStrategy::AutoRename,
-            },
-        };
+        let opts = Self::download_options(&w, destination);
         let work = self
             .io
             .spawn(async move { worker.enqueue(parent, entries, opts).await });
@@ -183,16 +256,19 @@ impl Controller {
         .unwrap();
     }
 
-    pub(super) fn stop_downloads(&self, account: &session::Account) {
+    pub(super) fn stop_downloads(&self, account: &session::Account, logout: bool) {
         if let Some(job) = &account.submission {
             job.abort();
         }
-        if let Some(manager) = account.drive.downloads() {
-            self.io.spawn(async move {
-                let ids = manager.get_pausable_task_ids().await;
-                manager.batch_pause(&ids).await;
-            });
-        }
+        // Finish the final WAL flush before dropping the runtime or reopening
+        // this same account. Do not wait on an unresponsive network forever.
+        self.io.block_on(async {
+            let _ = tokio::time::timeout(
+                std::time::Duration::from_secs(6),
+                account.drive.close_downloads(logout),
+            )
+            .await;
+        });
     }
 
     pub(super) fn control_downloads(

@@ -30,6 +30,14 @@ impl BaiduDrive {
             .map_err(|_| ListError::Unavailable)
     }
 
+    pub fn session(&self) -> &UserAuth {
+        self.client.user_auth()
+    }
+
+    pub async fn session_matches_owner(&self) -> Option<bool> {
+        self.client.session_matches_owner().await
+    }
+
     pub async fn quota(&self) -> Result<(u64, u64), QuotaError> {
         self.client.get_quota().await
     }

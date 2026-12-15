@@ -64,3 +64,36 @@ void cp_status(const char *speed,void (*clicked)(void)) {
     openTransfers = clicked;
     item.button.title = [NSString stringWithUTF8String:speed];
 }
+
+#import <Security/Security.h>
+
+static NSDictionary *cp_keychain_query(void) {
+    return @{ (__bridge id)kSecClass: (__bridge id)kSecClassGenericPassword,
+              (__bridge id)kSecAttrService: @"io.github.yasingf.CirroPort",
+              (__bridge id)kSecAttrAccount: @"baidu" };
+}
+
+bool cp_keychain_read(void (*copy)(void *, const void *, size_t), void *dst) {
+    NSMutableDictionary *query = [cp_keychain_query() mutableCopy];
+    query[(__bridge id)kSecReturnData] = @YES;
+    CFTypeRef result = NULL;
+    OSStatus status = SecItemCopyMatching((__bridge CFDictionaryRef)query, &result);
+    if (status == errSecItemNotFound) return true;
+    if (status != errSecSuccess) return false;
+    NSData *data = CFBridgingRelease(result);
+    copy(dst, data.bytes, data.length);
+    return true;
+}
+
+bool cp_keychain_write(const void *bytes, size_t length) {
+    NSMutableDictionary *query = [cp_keychain_query() mutableCopy];
+    if (!length) {
+        OSStatus status = SecItemDelete((__bridge CFDictionaryRef)query);
+        return status == errSecSuccess || status == errSecItemNotFound;
+    }
+    NSDictionary *attrs = @{ (__bridge id)kSecValueData: [NSData dataWithBytes:bytes length:length] };
+    OSStatus status = SecItemUpdate((__bridge CFDictionaryRef)query, (__bridge CFDictionaryRef)attrs);
+    if (status != errSecItemNotFound) return status == errSecSuccess;
+    [query addEntriesFromDictionary:attrs];
+    return SecItemAdd((__bridge CFDictionaryRef)query, NULL) == errSecSuccess;
+}

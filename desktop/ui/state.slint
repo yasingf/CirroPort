@@ -7,6 +7,9 @@ export struct Job {
     row-id: int, name: string, caption: string, detail: string, state: string,
     amount: float, action: string,
 }
+export struct PlayerOption {
+    title: string, path: string,
+}
 export global Ui {
     // 0..2 providers, 3 local, 4 downloads, 5 uploads, 6 backup, 7 settings
     in-out property <int> page;
@@ -31,6 +34,10 @@ export global Ui {
     in-out property <[string]> read-lines;
     in-out property <string> read-notice;
     in-out property <string> player-url;
+    in-out property <string> player-path;
+    in-out property <string> player-name: "自动选择";
+    in-out property <[PlayerOption]> player-options;
+    callback choose-player(int);
     out property <bool> can-preview: count == 1 && !current.is-folder && (current.kind == "text" || (page == 0 && current.kind == "video"));
     out property <string> preview-label: current.kind == "video" ? "播放视频" : "预览文本";
     in-out property <int> share-period;
@@ -88,9 +95,11 @@ export global Ui {
     in-out property <string> path;
     in-out property <[bool]> switches;
     in-out property <[int]> steps;
+    in-out property <string> ignore-rules;
     in-out property <int> conflict;
     in-out property <int> interval: 1;
     in-out property <int> network;
+    in-out property <bool> remember: true;
     in-out property <int> auth;
     in-out property <int> qr-state;
     in-out property <image> qr;

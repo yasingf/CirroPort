@@ -2,7 +2,7 @@
 //! a cloud cookie, a remote path or a signed download URL.
 use cirroport_baidu::RemoteFile;
 use rand::RngCore;
-use std::{io, process::Command, sync::Arc, time::Duration};
+use std::{io, sync::Arc, time::Duration};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::{TcpListener, TcpStream},
@@ -193,54 +193,6 @@ impl Video {
             start = last + 1;
         }
         peer.shutdown().await
-    }
-}
-
-pub fn launch(url: &str) -> bool {
-    #[cfg(windows)]
-    {
-        for relative in [
-            r"VideoLAN\VLC\vlc.exe",
-            r"DAUM\PotPlayer\PotPlayerMini64.exe",
-            r"DAUM\PotPlayer\PotPlayerMini.exe",
-            r"mpv\mpv.exe",
-            r"Windows Media Player\wmplayer.exe",
-        ] {
-            for root in ["ProgramFiles", "ProgramFiles(x86)"]
-                .into_iter()
-                .filter_map(std::env::var_os)
-            {
-                let path = std::path::PathBuf::from(root).join(relative);
-                if path.is_file() && Command::new(path).arg(url).spawn().is_ok() {
-                    return true;
-                }
-            }
-        }
-        false
-    }
-    #[cfg(target_os = "macos")]
-    {
-        let player = if std::path::Path::new("/Applications/VLC.app").exists() {
-            "VLC"
-        } else {
-            "QuickTime Player"
-        };
-        Command::new("open")
-            .args(["-a", player, url])
-            .spawn()
-            .is_ok()
-    }
-    #[cfg(not(any(windows, target_os = "macos")))]
-    {
-        for player in ["mpv", "vlc", "totem"] {
-            if let Ok(mut child) = Command::new(player).arg(url).spawn() {
-                std::thread::spawn(move || {
-                    let _ = child.wait();
-                });
-                return true;
-            }
-        }
-        false
     }
 }
 

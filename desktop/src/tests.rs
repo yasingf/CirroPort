@@ -210,6 +210,55 @@ fn headless_window_routes_navigation_and_clears_the_list_on_sign_out() {
         assert!(seen.insert(ui.get_jobs().row_data(0).unwrap().name.to_string()));
     }
     ui.invoke_navigate(7);
+    ui.set_settings(4);
+    // Exercise real pointer/keyboard routing through the Slint controls.
+    use slint::platform::{PointerEventButton, WindowEvent};
+    let win = window.window();
+    win.dispatch_event(WindowEvent::Resized {
+        size: slint::LogicalSize::new(1186., 670.),
+    });
+    let click = |x, y| {
+        let position = slint::LogicalPosition::new(x, y);
+        let button = PointerEventButton::Left;
+        win.dispatch_event(WindowEvent::PointerPressed { position, button });
+        win.dispatch_event(WindowEvent::PointerReleased { position, button });
+    };
+    let type_char = |text: &str| {
+        win.dispatch_event(WindowEvent::KeyPressed { text: text.into() });
+        win.dispatch_event(WindowEvent::KeyReleased { text: text.into() });
+    };
+    assert_eq!(ui.get_steps().row_data(4), Some(30));
+    click(1069., 292.);
+    type_char("4");
+    type_char("4");
+    assert_eq!(ui.get_steps().row_data(4), Some(44));
+    click(1120., 292.);
+    assert_eq!(ui.get_steps().row_data(4), Some(45));
+    click(1069., 352.);
+    type_char("x");
+    assert!(ui.get_ignore_rules().contains("x"));
+    ui.set_ignore_rules("*.bak, .cache".into());
+    ui.invoke_navigate(6);
+    assert_eq!(ui.get_ignore_rules(), "*.bak, .cache");
+    ui.invoke_navigate(7);
+    ui.invoke_command("reset".into());
+    assert_eq!(ui.get_steps().row_data(4), Some(30));
+    assert_eq!(ui.get_ignore_rules(), ".git, target, *.tmp");
+    assert!(ui.get_remember());
+    ui.invoke_command("players".into());
+    assert_eq!(ui.get_modal(), 9);
+    assert_eq!(ui.get_player_options().row_count(), 1);
+    ui.invoke_choose_player(0);
+    assert_eq!(ui.get_modal(), 0);
+    assert_eq!(ui.get_player_name(), "自动选择");
+    ui.set_modal(8);
+    ui.set_player_url("http://127.0.0.1:0/test".into());
+    ui.invoke_command("players".into());
+    ui.invoke_command("escape".into());
+    assert_eq!(ui.get_modal(), 8);
+    assert!(!ui.get_player_url().is_empty());
+    ui.invoke_command("escape".into());
+    assert!(ui.get_player_url().is_empty());
     ui.invoke_step(0, 100);
     ui.invoke_step(1, -100);
     assert_eq!(ui.get_steps().row_data(0), Some(16));

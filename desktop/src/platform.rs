@@ -129,6 +129,10 @@ pub fn capture(w: &Shell, dir: String) {
         (0, 0),
         (0, 0),
         (-1, 0),
+        (7, 0),
+        (0, 0),
+        (7, 4),
+        (7, 5),
     ]
     .into_iter()
     .enumerate()
@@ -153,6 +157,9 @@ pub fn capture(w: &Shell, dir: String) {
                 if idx == 7 {
                     w.window().set_size(slint::LogicalSize::new(1186., 670.));
                 }
+                if idx == 15 {
+                    ui.invoke_command("escape".into());
+                }
                 if page < 0 {
                     ui.invoke_command("escape".into());
                     ui.invoke_command("login".into());
@@ -173,7 +180,10 @@ pub fn capture(w: &Shell, dir: String) {
                     ui.set_quota("获取失败".into());
                     ui.set_capacity(0.);
                 }
-                if matches!(idx, 8 | 11 | 12 | 13) {
+                if idx == 15 {
+                    ui.invoke_command("players".into());
+                }
+                if matches!(idx, 8 | 11 | 12 | 13 | 16) {
                     let temp = w.as_weak();
                     slint::Timer::single_shot(std::time::Duration::from_millis(220), move || {
                         let Some(w) = temp.upgrade() else { return };
@@ -181,7 +191,12 @@ pub fn capture(w: &Shell, dir: String) {
                         if !ui.get_demo() {
                             return;
                         }
-                        if idx == 8 {
+                        if idx == 16 {
+                            ui.invoke_select(1, false, false, false);
+                            ui.set_player_url("http://127.0.0.1:0/example/video.mkv".into());
+                            ui.set_read_notice("已请求播放器打开视频".into());
+                            ui.set_modal(8);
+                        } else if idx == 8 {
                             ui.invoke_select(0, false, false, false);
                         } else if idx == 12 {
                             ui.invoke_command("share".into());
@@ -233,7 +248,7 @@ pub fn capture(w: &Shell, dir: String) {
                             image::ColorType::Rgba8,
                         );
                     }
-                    if idx == 14 {
+                    if idx == 18 {
                         let _ = slint::quit_event_loop();
                     }
                 });

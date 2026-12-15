@@ -7,6 +7,10 @@ use cirroport_engine::{
         budget_scheduler::{BudgetScheduler, BudgetSchedulerConfig, RequestedSource, VipType},
         ChunkScheduler, DownloadConflictStrategy as Conflict, DownloadManager, TaskStatus,
     },
+    persistence::{
+        recovery::scan_session_downloads, DownloadRecoveryInfo, PersistenceManager,
+        TaskPersistenceStatus,
+    },
 };
 use std::{
     collections::HashSet,
@@ -19,6 +23,7 @@ use tokio::sync::{Mutex, OnceCell, Semaphore};
 pub(super) struct Queue {
     manager: OnceCell<Arc<DownloadManager>>,
     submit: Mutex<()>,
+    journal: Option<PathBuf>,
 }
 
 pub struct DownloadOptions {
@@ -92,7 +97,118 @@ fn safe_target(path: &Path, folder: bool) -> bool {
     }
 }
 
+// Never overwrite a new target or adopt an unrelated legacy temporary file.
+// A missing or truncated private part is safe to restart from byte zero.
+fn safe_restore(info: &DownloadRecoveryInfo) -> bool {
+    use cirroport_engine::downloader::engine::build_download_temp_path;
+    let path = &info.local_path;
+    let temp = build_download_temp_path(path, &info.task_id);
+    path.is_absolute()
+        && path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(safe_component)
+        && !path
+            .components()
+            .any(|n| n == std::path::Component::ParentDir)
+        && path
+            .parent()
+            .is_some_and(|p| p.is_dir() && p.ancestors().all(|a| safe_target(a, true)))
+        && path
+            .symlink_metadata()
+            .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+        && safe_target(&temp, false)
+        && info.remote_path.starts_with('/')
+        && info.fs_id != 0
+}
+
 impl BaiduDrive {
+    pub fn with_download_store(mut self, root: PathBuf) -> Self {
+        self.queue.journal = Some(root.join(self.session().uid.to_string()));
+        self
+    }
+
+    pub fn has_journal(&self) -> bool {
+        self.queue.journal.as_ref().is_some_and(|dir| dir.is_dir())
+    }
+
+    pub async fn close_downloads(&self, logout: bool) {
+        let _guard = self.queue.submit.lock().await;
+        if let Some(manager) = self.downloads() {
+            manager.close_session(logout).await;
+        }
+    }
+
+    pub async fn restore_downloads(&self, mut opts: DownloadOptions, auto: bool) -> Option<Report> {
+        let _guard = self.queue.submit.lock().await;
+        let dir = self.queue.journal.clone()?;
+        let uid = self.session().uid;
+        let scan = tokio::task::spawn_blocking(move || scan_session_downloads(&dir, uid))
+            .await
+            .ok()?
+            .ok()?;
+        let mut report = Report {
+            skipped: scan.invalid_tasks.len(),
+            ..Default::default()
+        };
+        if scan.download_tasks.is_empty() {
+            return Some(report);
+        }
+        // Individual records carry the original destination. Do not create
+        // a previously configured, possibly disconnected download directory.
+        opts.destination = self.queue.journal.clone()?;
+        let manager = self.manager(&opts).await?;
+        let mut resume = Vec::new();
+        let mut reserved = HashSet::new();
+        for recovered in scan.download_tasks.into_iter().rev() {
+            let Some(mut info) = DownloadRecoveryInfo::from_recovered(&recovered) else {
+                report.skipped += 1;
+                continue;
+            };
+            if !safe_restore(&info) || !reserved.insert(info.local_path.clone()) {
+                report.skipped += 1;
+                continue;
+            }
+            let part = cirroport_engine::downloader::engine::build_download_temp_path(
+                &info.local_path,
+                &info.task_id,
+            );
+            if !part.metadata().is_ok_and(|m| m.len() == info.file_size) {
+                // No trusted part remains. Discard stale progress before any
+                // legacy-file migration or resumption is attempted.
+                if cirroport_engine::persistence::delete_wal_file(
+                    self.queue.journal.as_ref()?,
+                    &info.task_id,
+                )
+                .is_err_and(|e| e.kind() != std::io::ErrorKind::NotFound)
+                {
+                    report.failed += 1;
+                    continue;
+                }
+                info.completed_chunks.clear();
+                info.partial_progress.clear();
+            }
+            let active = auto
+                && !matches!(
+                    recovered.metadata.status,
+                    Some(TaskPersistenceStatus::Paused | TaskPersistenceStatus::Failed)
+                );
+            match manager.restore_task(info).await {
+                Ok(id) if active => resume.push(id),
+                Ok(_) => (),
+                Err(_) => report.failed += 1,
+            }
+        }
+        for (_, success, _) in manager.batch_resume(&resume).await {
+            if success {
+                report.started += 1;
+            } else {
+                report.failed += 1;
+            }
+        }
+        Some(report)
+    }
+
     pub fn downloads(&self) -> Option<Arc<DownloadManager>> {
         self.queue.manager.get().cloned()
     }
@@ -112,7 +228,7 @@ impl BaiduDrive {
                         RequestedSource::Auto,
                     )
                     .await;
-                let engine = DownloadManager::new_for_account(
+                let mut engine = DownloadManager::new_for_account(
                     user.clone(),
                     opts.destination.clone(),
                     opts.threads,
@@ -125,6 +241,12 @@ impl BaiduDrive {
                         ChunkScheduler::calculate_decrypt_concurrency(),
                     )),
                 )?;
+                if let Some(dir) = &self.queue.journal {
+                    engine.set_session_persistence(PersistenceManager::for_downloads(
+                        dir.clone(),
+                        user.uid,
+                    )?);
+                }
                 let manager = Arc::new(engine);
                 manager.start_session_queue().await;
                 Ok::<_, Box<dyn std::error::Error + Send + Sync>>(manager)
@@ -245,6 +367,133 @@ impl BaiduDrive {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use cirroport_engine::persistence::{metadata, scan_all_metadata};
+
+    #[tokio::test]
+    async fn restore_keeps_pauses_failures_and_queued_files_separate() {
+        let root = tempfile::tempdir().unwrap();
+        let downloads = root.path().join("journal");
+        let dir = downloads.join("42");
+        let opts = || DownloadOptions {
+            destination: root.path().to_owned(),
+            conflict: Conflict::AutoRename,
+            concurrent: 1,
+            threads: 1,
+            retries: 1,
+        };
+        let open = || {
+            BaiduDrive::from_session(crate::UserAuth::new(42, "test".into(), "example".into()))
+                .unwrap()
+                .with_download_store(downloads.clone())
+        };
+        let first = open();
+        let manager = first.manager(&opts()).await.unwrap();
+        let mut ids = Vec::new();
+        for i in 1..=5 {
+            let file = format!("file{i}");
+            let id = manager
+                .create_task(i, format!("/{file}"), file, 4096, None)
+                .await
+                .unwrap();
+            ids.push(id);
+        }
+        // None of these files has acquired a URL or a chunk layout yet.
+        manager.batch_pause(&ids[..1]).await;
+        metadata::update_metadata(&dir, &ids[1], |m| {
+            m.set_status(TaskPersistenceStatus::Failed);
+        })
+        .unwrap();
+        metadata::update_metadata(&dir, &ids[3], |m| {
+            m.owner_uid = Some(77);
+        })
+        .unwrap();
+        std::fs::write(root.path().join("file5"), "other content").unwrap();
+        first.close_downloads(false).await;
+        drop(manager);
+        drop(first);
+        assert_eq!(scan_all_metadata(&dir).unwrap().len(), 5);
+        let second = open();
+        let report = second.restore_downloads(opts(), false).await.unwrap();
+        assert_eq!((report.started, report.skipped, report.failed), (0, 1, 0));
+        let engine = second.downloads().unwrap();
+        assert_eq!(engine.get_all_tasks().await.len(), 3);
+        assert_eq!(
+            engine.get_task(&ids[0]).await.unwrap().status,
+            TaskStatus::Paused
+        );
+        assert_eq!(
+            engine.get_task(&ids[1]).await.unwrap().status,
+            TaskStatus::Failed
+        );
+        assert_eq!(
+            engine.get_task(&ids[2]).await.unwrap().status,
+            TaskStatus::Paused
+        );
+        assert_eq!(
+            std::fs::read_to_string(root.path().join("file5")).unwrap(),
+            "other content"
+        );
+        second.close_downloads(false).await;
+    }
+
+    #[tokio::test]
+    async fn cold_queue_recovers_partial_and_complete_chunks_only_with_a_valid_part() {
+        use cirroport_engine::downloader::engine::build_download_temp_path;
+        let root = tempfile::tempdir().unwrap();
+        let store = root.path().join("downloads");
+        let directory = store.join("52");
+        let target = root.path().join("part.bin");
+        let id = "3c72b448-eecb-4f02-890e-ded0e3e02942";
+        let temp = build_download_temp_path(&target, id);
+        let pm = &mut PersistenceManager::for_downloads(directory.clone(), 52).unwrap();
+        pm.register_download_task(
+            id.into(),
+            34,
+            "/part.bin".into(),
+            target,
+            4096,
+            1024,
+            4,
+            None,
+            None,
+            None,
+            false,
+            None,
+            None,
+            None,
+            None,
+            Some(52),
+        )
+        .unwrap();
+        pm.on_chunk_completed(id, 2);
+        pm.on_chunk_partial_progress(id, 0, 364);
+        metadata::update_metadata(&directory, id, |m| {
+            m.set_status(TaskPersistenceStatus::Paused)
+        })
+        .unwrap();
+        pm.shutdown().await;
+        for (size, bytes) in [(4096, 1388), (20, 0)] {
+            std::fs::write(&temp, vec![0; size]).unwrap();
+            let drive =
+                BaiduDrive::from_session(crate::UserAuth::new(52, "test".into(), "example".into()))
+                    .unwrap()
+                    .with_download_store(store.clone());
+            let opts = DownloadOptions {
+                destination: PathBuf::new(),
+                conflict: Conflict::AutoRename,
+                concurrent: 1,
+                threads: 1,
+                retries: 1,
+            };
+            let report = drive.restore_downloads(opts, true).await.unwrap();
+            assert_eq!((report.started, report.failed, report.skipped), (0, 0, 0));
+            let task = drive.downloads().unwrap().get_task(id).await.unwrap();
+            assert_eq!(task.status, TaskStatus::Paused);
+            assert_eq!(task.downloaded_size, bytes);
+            drive.close_downloads(false).await;
+        }
+    }
+
     #[test]
     fn only_one_local_component_per_cloud_name() {
         for bad in ["", ".", "..", "a/b", "..\\escape", "/root", "a\0b"] {

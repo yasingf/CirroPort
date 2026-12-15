@@ -242,15 +242,7 @@ impl Controller {
                     ui.set_player_url(url.as_str().into());
                     let task = c.io.spawn(session.serve());
                     c.reader.job.replace(Some(task.abort_handle()));
-                    let opened = player::launch(&url);
-                    ui.set_read_notice(
-                        if opened {
-                            "已请求播放器打开视频"
-                        } else {
-                            "请复制本机地址，在播放器中打开"
-                        }
-                        .into(),
-                    );
+                    players::play(&w);
                     if task.await.is_ok() {
                         if let Some(c) = weak.upgrade().filter(|c| c.reader.id.get() == id) {
                             if let Some(w) = c.window.upgrade() {

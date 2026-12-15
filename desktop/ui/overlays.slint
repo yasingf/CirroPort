@@ -1,8 +1,8 @@
 import { ShareDialog, ReaderDialog } from "reader.slint";
-import { AboutSlint } from "std-widgets.slint";
+import { AboutSlint, ListView } from "std-widgets.slint";
 import { CirroTheme as T } from "@theme";
 import { Ui } from "state.slint";
-import { Label, Note, Card, Icon, Input, Pill, Segments, Line } from "controls.slint";
+import { Label, Note, Card, Icon, Input, Pill, Segments, Line, Check } from "controls.slint";
 
 export component Login inherits Rectangle {
     if T.mac: TouchArea { pointer-event(e) => { if e.kind == PointerEventKind.down { Ui.window-action("drag"); } } }
@@ -14,8 +14,13 @@ export component Login inherits Rectangle {
         drop-shadow-color: #1830381e; drop-shadow-blur: 28px; drop-shadow-offset-y: 9px;
         Image { y: 18px; width: 78px; height: 78px; source: T.app-icon; }
         Label { y: 100px; width: parent.width; height: 28px; horizontal-alignment: center; text: Ui.locked ? "解锁 CirroPort" : Ui.configure-lock ? "设置访问密码" : "登录或添加百度网盘账号"; font-size: 19px; font-weight: 700; }
-        Note { y: 134px; width: parent.width; height: 21px; horizontal-alignment: center;
-            text: Ui.auth == 2 ? "访问密码仅在本次会话内有效" : "已有账号保持在线，新增账号仅在本次会话内保留"; }
+        if Ui.auth == 2 || Ui.demo: Note { y: 134px; width: parent.width; height: 21px; horizontal-alignment: center;
+            text: Ui.auth == 2 ? "访问密码仅在本次会话内有效" : "示例模式不会读取或保存账号"; }
+        if Ui.auth != 2 && !Ui.demo: HorizontalLayout {
+            y: 134px; height: 21px; alignment: center; spacing: 8px;
+            Check { checked: Ui.remember; clicked => { Ui.remember = !Ui.remember; } }
+            Note { text: "在此设备上保持登录"; TouchArea { mouse-cursor: pointer; clicked => { Ui.remember = !Ui.remember; } } }
+        }
         if !Ui.locked: Segments { y: 167px; width: 420px; options: ["扫码登录","Cookie 登录","访问密码 / TOTP"]; current: Ui.auth;
             pick(i) => { if i != Ui.auth { Ui.command(["qr","cookie","auth-lock"][i]); } }
         }
@@ -38,7 +43,7 @@ export component Login inherits Rectangle {
         if Ui.auth == 1: VerticalLayout {
             x: 42px; width: 418px; y: 235px; height: 202px; spacing: 16px; alignment: start;
             Label { text: "完整 Cookie 或 BDUSS 凭证"; font-weight: 600; }
-            Input { hint: "仅用于本次登录"; secret: true; value <=> Ui.cookie; accepted => { if !Ui.verifying { Ui.command("cookie"); } } }
+            Input { hint: "输入完整 Cookie 或 BDUSS"; secret: true; value <=> Ui.cookie; accepted => { if !Ui.verifying { Ui.command("cookie"); } } }
             Pill { label: Ui.verifying ? "校验中…" : "校验并登录"; primary: true; width: 418px; height: 38px; action: "cookie"; enabled: !Ui.verifying && !Ui.demo; }
         }
         if Ui.auth == 2: VerticalLayout {
@@ -95,6 +100,34 @@ export component Overlay inherits Rectangle {
             Pill { label: "取消"; action: "escape"; }
             Pill { label: "开始下载"; primary: true; action: "confirm"; }
         }
+    }
+    if Ui.modal == 9: Card {
+        width: 494px; height: 158px + min(5,Ui.player-options.length)*56px; background: T.float-bg;
+        drop-shadow-color: #0b1b3030; drop-shadow-offset-y: 8px; drop-shadow-blur: 24px;
+        TouchArea {}
+        Icon { x: 24px; y: 22px; width: 21px; height: 21px; ink: T.accent; source: @image-url("../assets/icons/video.svg"); }
+        Label { x: 54px; y: 18px; height: 28px; text: "视频播放器"; font-size: 16px; font-weight: 700; }
+        Note { x: 24px; y: 49px; height: 22px; width: parent.width - 48px;
+            text: Ui.demo ? "示例模式不会扫描本机或启动播放器" : Ui.player-url == "" ? "选择后立即保存。找不到播放器时，可手动选择程序。" : "选择后立即播放，并用于下次预览。"; }
+        ListView {
+            x: 18px; y: 82px; width: parent.width - 36px; height: parent.height - 158px;
+            horizontal-scrollbar-policy: always-off;
+            for item[index] in Ui.player-options: Rectangle {
+                width: parent.visible-width; height: 56px;
+                Rectangle {
+                    property <bool> selected: Ui.player-path == item.path;
+                    height: 52px; width: parent.width - 4px; border-radius: 10px;
+                    background: selected ? T.soft : choose.has-hover ? T.hover : transparent;
+                    Check { x: 12px; checked: parent.selected; clicked => { Ui.choose-player(index); } }
+                    Label { x: 42px; y: 5px; height: 22px; width: parent.width - 56px; text: item.title; font-weight: 600; color: parent.selected ? T.accent : T.ink; }
+                    Note { x: 42px; y: 26px; height: 19px; width: parent.width - 56px;
+                        text: index != 0 ? item.path : Ui.demo ? "由系统环境决定" : Ui.player-options.length == 1 ? "未识别到常用播放器，可手动选择程序" : "优先使用 " + Ui.player-options[1].title; }
+                    choose := TouchArea { mouse-cursor: pointer; clicked => { Ui.choose-player(index); } }
+                }
+            }
+        }
+        Pill { x: 24px; y: parent.height - 54px; label: "选择其他程序…"; enabled: !Ui.demo; clicked => { Ui.choose-player(-1); } }
+        Pill { x: parent.width - self.width - 24px; y: parent.height - 54px; label: "取消"; action: "escape"; }
     }
     if Ui.modal == 6: ShareDialog {}
     if Ui.modal == 7 || Ui.modal == 8: ReaderDialog {}

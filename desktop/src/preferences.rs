@@ -12,8 +12,12 @@ struct Preferences {
     conflict: i32,
     interval: i32,
     switches: [bool; 9],
+    // Keep the original four-element array readable by older desktop builds.
     steps: [i32; 4],
+    retention_days: i32,
+    ignore_rules: String,
     path: String,
+    player: String,
 }
 impl Default for Preferences {
     fn default() -> Self {
@@ -26,6 +30,9 @@ impl Default for Preferences {
             interval: 1,
             switches: [false, true, true, true, false, true, true, true, true],
             steps: [4, 16, 3, 3],
+            retention_days: 30,
+            ignore_rules: ".git, target, *.tmp".into(),
+            player: String::new(),
             path: drives::home()
                 .join("Downloads")
                 .to_string_lossy()
@@ -53,21 +60,32 @@ fn apply(w: &Shell, p: Preferences) {
     t.set_appearance(p.appearance.clamp(0, 2));
     t.set_material(p.material.clamp(0, 1));
     t.set_palette_index(p.palette.clamp(0, 3));
+    players::set(w, &p.player);
     ui.set_path(p.path.into());
     ui.set_conflict(p.conflict.clamp(0, 2));
     ui.set_interval(p.interval.clamp(0, 3));
     ui.set_network(p.network.clamp(0, 2));
     ui.set_switches(Rc::new(VecModel::from(p.switches.to_vec())).into());
-    let steps = p
+    ui.set_ignore_rules(p.ignore_rules.into());
+    let mut steps = p
         .steps
         .iter()
         .enumerate()
         .map(|(i, n)| clamp(i, *n))
         .collect::<Vec<_>>();
+    steps.push(clamp(4, p.retention_days));
     ui.set_steps(Rc::new(VecModel::from(steps)).into());
 }
 pub fn clamp(i: usize, n: i32) -> i32 {
-    n.clamp([1, 1, 1, 0][i], [16, 64, 60, 10][i])
+    n.clamp([1, 1, 1, 0, 1][i], [16, 64, 60, 10, 9999][i])
+}
+fn rules(raw: &str) -> String {
+    let mut seen = HashSet::new();
+    raw.split([',', '，', '\n'])
+        .map(str::trim)
+        .filter(|part| !part.is_empty() && seen.insert(*part))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 pub fn load(w: &Shell) {
     let p = fs::read(file())
@@ -99,12 +117,53 @@ pub fn save(w: &Shell) -> std::io::Result<()> {
         conflict: ui.get_conflict(),
         interval: ui.get_interval(),
         path: ui.get_path().to_string(),
+        player: ui.get_player_path().to_string(),
         switches: std::array::from_fn(|i| ui.get_switches().row_data(i).unwrap_or(false)),
         steps: std::array::from_fn(|i| ui.get_steps().row_data(i).unwrap_or(1)),
+        retention_days: clamp(4, ui.get_steps().row_data(4).unwrap_or(30)),
+        ignore_rules: rules(&ui.get_ignore_rules()),
     };
+    write(&prefs)?;
+    ui.set_ignore_rules(prefs.ignore_rules.into());
+    Ok(())
+}
+
+/// A choice in the playback dialog must not commit unrelated settings edits.
+pub fn save_player(player: String) -> std::io::Result<()> {
+    let mut prefs: Preferences = match fs::read(file()) {
+        Ok(data) => serde_json::from_slice(&data)?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Default::default(),
+        Err(e) => return Err(e),
+    };
+    prefs.player = player;
+    write(&prefs)
+}
+fn write(prefs: &Preferences) -> std::io::Result<()> {
     let dest = file();
     fs::create_dir_all(dest.parent().unwrap())?;
     let tmp = dest.with_extension("tmp");
-    fs::write(&tmp, serde_json::to_vec_pretty(&prefs)?)?;
+    fs::write(&tmp, serde_json::to_vec_pretty(prefs)?)?;
     fs::rename(tmp, dest)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn old_preferences_and_backup_rules_round_trip() {
+        let mut prefs: Preferences =
+            serde_json::from_str(r#"{"steps":[2,8,5,1],"palette":2,"path":"D:/Files"}"#).unwrap();
+        assert_eq!(prefs.retention_days, 30);
+        assert_eq!(prefs.steps, [2, 8, 5, 1]);
+        prefs.retention_days = 45;
+        prefs.ignore_rules = rules(" .git， *.tmp, .git, 备份 文件, , ");
+        let serialized = serde_json::to_vec(&prefs).unwrap();
+        let saved: Preferences = serde_json::from_slice(&serialized).unwrap();
+        assert_eq!(saved.ignore_rules, ".git, *.tmp, 备份 文件");
+        assert_eq!(saved.retention_days, 45);
+        assert_eq!(saved.palette, 2);
+        assert_eq!(saved.path, "D:/Files");
+        assert_eq!(clamp(4, 0), 1);
+        assert_eq!(rules(""), "");
+    }
 }

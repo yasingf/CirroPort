@@ -83,9 +83,10 @@ export component Backups inherits Rectangle {
             if Ui.demo: Note { x: parent.width - 125px; y: 20px; height: 21px; text: Ui.backup-enabled ? "监听中" : "已暂停"; color: T.deep; }
             Pill { x: parent.width - self.width - 20px; y: 73px; label: Ui.demo ? "立即同步" : "选择目录"; action: Ui.demo ? "run-backup" : "backup"; }
         }
-        Card { height: 94px;
+        Card { height: 110px;
             Label { x: 20px; y: 17px; height: 24px; text: Ui.demo ? "开源镜像分享订阅同步" : "同步规则"; font-weight: 650; }
-            Note { x: 20px; y: 52px; height: 20px; text: ["每 1 小时","每 6 小时","每 12 小时","每日 02:00"][Ui.interval] + "   ·   变动防抖 " + Ui.steps[2] + " 秒   ·   失败重试 " + Ui.steps[3] + " 次"; }
+            Note { x: 20px; y: 47px; height: 20px; width: parent.width - 150px; text: ["每 1 小时","每 6 小时","每 12 小时","每日 02:00"][Ui.interval] + "   ·   变动防抖 " + Ui.steps[2] + " 秒   ·   失败重试 " + Ui.steps[3] + " 次   ·   快照保留 " + Ui.steps[4] + " 天"; }
+            Note { x: 20px; y: 73px; height: 20px; width: parent.width - 150px; text: Ui.ignore-rules == "" ? "未设置忽略规则" : "忽略  " + Ui.ignore-rules; }
             Pill { x: parent.width - self.width - 20px; label: "备份设置"; clicked => { Ui.settings = 4; Ui.navigate(7); } }
         }
         Card { height: 90px;
