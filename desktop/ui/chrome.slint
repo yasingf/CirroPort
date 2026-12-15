@@ -31,6 +31,7 @@ component MacButtons inherits Rectangle {
 }
 export component Sidebar inherits Rectangle {
     border-radius: T.panel-radius;
+    clip: !T.mac;
     background: T.mac ? @linear-gradient(150deg, T.dark ? #334247cd : #ffffffcf, T.card) : T.dark ? #1a2d3466 : #ffffff50;
     border-color: T.stroke; border-width: 1px;
     drop-shadow-color: T.mac ? #0524341e : transparent;
@@ -121,15 +122,23 @@ component Search inherits Input {
 export component TitleBar inherits Rectangle {
     height: 46px;
     public function focus-search() { search.focus-input(); }
+    // Keep the OS drag target in sync with the responsive search field.
+    public pure function draggable(px: length) -> bool {
+        return px < caption-buttons-x
+            && (!search.visible || px < search.x || px >= search.x + search.width)
+            && (!speed.visible || px < speed.x || px >= speed.x + speed.width)
+            && (!account.visible || px < account.x || px >= account.x + account.width);
+    }
+    property <length> caption-buttons-x: root.width - 126px;
     TouchArea { pointer-event(e) => { if e.kind == PointerEventKind.down && e.button == PointerEventButton.left { Ui.window-action("drag"); } } double-clicked => { Ui.window-action("max"); } }
     Image { x: 16px; width: 25px; height: 25px; source: @image-url("../assets/cirroport.png"); }
     Label { x: 49px; text: "CirroPort"; font-weight: 700; font-size: 14px; }
     if Ui.demo: Note { text: "示例"; x: 123px; color: T.accent; }
     search := Search { x: min((parent.width - self.width)/2, parent.width - self.width - 394px); width: min(380px,parent.width - 580px); visible: !Ui.login && Ui.page < 6; }
-    if !Ui.login: Speed { x: parent.width - 380px; }
-    if !Ui.login: Account { x: parent.width - 274px; }
+    speed := Speed { visible: !Ui.login; x: parent.width - 380px; }
+    account := Account { visible: !Ui.login; x: parent.width - 274px; }
     for action[i] in ["min","max","close"]: Pill {
-        x: root.width - 126px + 42px*i; plain: true; has-icon: true;
+        x: root.caption-buttons-x + 42px*i; plain: true; has-icon: true;
         glyph: i == 0 ? @image-url("../assets/icons/min.svg") : i == 1 ? @image-url("../assets/icons/max.svg") : @image-url("../assets/icons/close.svg");
         clicked => { Ui.window-action(action); }
     }

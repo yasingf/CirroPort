@@ -30,6 +30,9 @@ export component Shell inherits Window {
     callback open-root();
     callback open-folder(string);
     callback load-more();
+    public pure function draggable(px: length, py: length) -> bool {
+        return !T.mac && Ui.modal == 0 && Ui.overlay == 0 && py < titlebar.height && titlebar.draggable(px);
+    }
     focus := FocusScope {
         key-pressed(e) => {
             if e.text == Key.Escape { Ui.command("escape"); return accept; }
@@ -59,6 +62,7 @@ export component Shell inherits Window {
                 width: pane.width - self.x - (T.mac ? 0px : T.inset);
                 height: pane.height - self.y - (T.mac ? 0px : T.inset);
                 border-radius: T.mac ? 0px : T.panel-radius;
+                clip: !T.mac;
                 background: T.mac ? transparent : T.surface.with-alpha(T.material == 0 ? 0.91 : 0.96);
                 border-color: T.stroke; border-width: T.mac ? 0px : 1px;
                 tools := ToolBar { y: 0px; }

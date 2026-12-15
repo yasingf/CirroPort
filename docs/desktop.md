@@ -43,11 +43,21 @@ cargo run --locked -p cirroport -- --demo --preview-macos
 
 | 平台 | 当前实现与验证要点 |
 | --- | --- |
-| Windows | DWM 切换 Acrylic 和 Mica，失败时显示应用内渐变。速度显示在标题栏和通知区图标的悬停提示中。点击图标恢复窗口并打开传输浮窗。任务栏没有常驻的独立速度文字 |
+| Windows | Windows Composition 分别使用实时背景模糊和壁纸模糊来呈现 Acrylic 通透和 Mica 柔雾。系统材质不可用时回退到应用内渐变。速度显示在标题栏和通知区图标的悬停提示中。点击图标恢复窗口并打开传输浮窗。任务栏没有常驻的独立速度文字 |
 | macOS | 运行时查找 NSGlassEffectView，在旧版或开启降低透明度时回退到 NSVisualEffectView。使用 NSStatusItem 显示速率。执行 `sh scripts/bundle-macos.sh` 生成带本地临时签名的应用，未经公证 |
 | Linux | 使用 Slint 背景和系统目录选择器。未实现托盘，关闭窗口直接退出 |
 
 启动时的主题跟随系统。选择主题、外观或材质后点击「保存设置」持久化。Windows 配置位于 `%APPDATA%\CirroPort\preferences.json`，macOS 使用 `~/Library/Application Support/CirroPort/`，Linux 使用 `$XDG_CONFIG_HOME/CirroPort/` 或 `~/.config/CirroPort/`。偏好文件不含登录凭据。示例模式使用独立数据和临时偏好。
+
+### Windows 窗口验证
+
+主窗口保留原生拖动和缩放，标题栏由 Slint 绘制。单独的玻璃层不接收输入，也不占用任务栏。它和主窗口共用由主题尺寸和 DPI 算出的圆角。常规窗口外角为 20 个逻辑像素，面板圆角为 12 个逻辑像素，留白为 8 个逻辑像素。最大化时外角为直角。
+
+运行调试版示例快照时，客户端还会核对 Windows 样式、标题栏点击区域、玻璃层位置和四角半径。检查实际合成效果时，在高对比背景上分别切换两种材质，核对以下行为。
+
+- 圆角外的背景清晰可见，搜索框和窗口控制按钮完整，内侧留白连续。
+- 拖动标题栏、调整四边大小、双击最大化再还原，玻璃层始终与窗口对齐。
+- 点击搜索和账号菜单时窗口不会移动。最小化、收起到托盘或退出后，桌面上不应残留玻璃层。
 
 ## 账号与请求隔离
 

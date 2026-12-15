@@ -45,14 +45,22 @@ pub fn configure(w: &Shell) {
             _ => (),
         }
     });
+    // The native window is created lazily. Set up the frame exactly when its
+    // handle becomes available, including on a slow first launch.
     let weak = w.as_weak();
+    #[cfg(windows)]
+    slint::spawn_local(async move {
+        let Some(w) = weak.upgrade() else { return };
+        if w.window().winit_window().await.is_ok() && windows::frame(&w) {
+            backdrop(&w);
+            windows::tray(&w);
+        }
+    })
+    .expect("Slint event loop must be initialized on the main thread");
+    #[cfg(not(windows))]
     slint::Timer::single_shot(std::time::Duration::from_millis(80), move || {
         if let Some(w) = weak.upgrade() {
-            #[cfg(windows)]
-            windows::frame(&w);
             backdrop(&w);
-            #[cfg(windows)]
-            windows::tray(&w);
             #[cfg(target_os = "macos")]
             mac::tray(&w);
         }

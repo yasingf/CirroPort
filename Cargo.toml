@@ -5,7 +5,7 @@ members = ["desktop", "crates/core", "crates/baidu"]
 exclude = ["backend", "decrypt-cli"]
 
 [workspace.package]
-version = "0.2.1-dev"
+version = "0.2.2-dev"
 edition = "2021"
 license-file = "LICENSE"
 publish = false

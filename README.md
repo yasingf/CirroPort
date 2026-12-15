@@ -6,7 +6,7 @@
 
 一款用 Rust 和 Slint 开发的原生桌面网盘客户端。在同一个窗口浏览网盘和本机目录，查看文件详情与传输任务。界面与网盘引擎运行在同一进程，无需启动本地服务。
 
-**0.2.1-dev · 开发预览**　[更新记录](CHANGELOG.md) · [主分支提交](https://github.com/yasingf/CirroPort/commits/main/) · [三平台构建](https://github.com/yasingf/CirroPort/actions/workflows/desktop.yml) · [开发指南](docs/desktop.md)
+**0.2.2-dev · 开发预览**　[更新记录](CHANGELOG.md) · [主分支提交](https://github.com/yasingf/CirroPort/commits/main/) · [三平台构建](https://github.com/yasingf/CirroPort/actions/workflows/desktop.yml) · [开发指南](docs/desktop.md)
 
 ![Windows 文件列表、批量操作和详情面板](docs/screenshots/windows-files.png)
 
@@ -60,7 +60,7 @@ cargo run --locked -p cirroport -- --demo
 | 查看近期变更 | `git log -5 --oneline --decorate` |
 | 运行桌面工作区测试 | `cargo test --workspace --locked` |
 
-默认构建输出在 `target/release/`。使用 Windows GNU 工具链和中文工作区时，可运行 `.\scripts\cargo-windows.cmd build --locked --release -p cirroport`，产物位于工作区的 `target/windows/release/`。Windows 端使用标题栏和托盘提示显示速度，单击托盘图标可查看传输浮窗。macOS 端包含菜单栏入口与系统玻璃材质适配，Linux 使用应用内绘制的背景。各平台编译状态请查看上方构建记录。
+默认构建输出在 `target/release/`。使用 Windows GNU 工具链和中文工作区时，可运行 `.\scripts\cargo-windows.cmd build --locked --release -p cirroport`，产物位于工作区的 `target/windows/release/`。Windows 11 版可在「设置 → 外观与通用」切换 Acrylic 通透和 Mica 柔雾，窗口和玻璃背景共用圆角，最大化后贴合工作区。标题栏和托盘提示显示速度，单击托盘图标可查看传输浮窗。macOS 端包含菜单栏入口与系统玻璃材质适配，Linux 使用应用内绘制的背景。各平台编译状态请查看上方构建记录。
 
 ## 参与开发
 

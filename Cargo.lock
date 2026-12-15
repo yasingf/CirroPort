@@ -766,7 +766,7 @@ dependencies = [
 
 [[package]]
 name = "cirroport"
-version = "0.2.1-dev"
+version = "0.2.2-dev"
 dependencies = [
  "base64 0.21.7",
  "cc",
@@ -783,13 +783,15 @@ dependencies = [
  "slint",
  "slint-build",
  "tokio",
+ "windows 0.62.2",
+ "windows-numerics",
  "windows-sys 0.61.2",
  "winresource",
 ]
 
 [[package]]
 name = "cirroport-baidu"
-version = "0.2.1-dev"
+version = "0.2.2-dev"
 dependencies = [
  "cirroport-core",
  "cirroport-engine",
@@ -798,7 +800,7 @@ dependencies = [
 
 [[package]]
 name = "cirroport-core"
-version = "0.2.1-dev"
+version = "0.2.2-dev"
 dependencies = [
  "tokio",
 ]
