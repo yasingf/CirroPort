@@ -84,7 +84,17 @@ cargo test --manifest-path backend/Cargo.toml --lib --locked desktop_exit_and_co
 - 容量优先读 PCS 返回的已用和总量。失败后改走网页端接口，并给刷新会话和重试设置时限。已有成功值时保留该账号的上次结果，手动重试失败会提示错误。测试需覆盖空网盘、整数字符串、大容量及缺失字段。
 - 「分享」只在用户确认后提交所选路径、有效期和提取码。请求超时不自动重发。每个账号只保留本次登录中创建成功的记录，显示和复制的是百度返回的分享地址，下载签名和登录凭据不会发给播放器。
 - 文本只读开头 64 KiB，按行渲染。播放视频时临时监听 `127.0.0.1` 的随机端口，地址只对应当前文件。仅接受路径匹配的 GET、HEAD 和单区间读取。每次上游请求最多覆盖 4 MiB，收到的数据直接写入播放器连接。最多三个连接，关闭弹窗会取消当前读取。没有连接两分钟后停止监听。
-- Windows 按常见安装目录查找 mpv.net、mpv、VLC、PotPlayer、MPC-HC、MPC-BE 和 Windows Media Player。Mac 优先 IINA，Linux 优先 mpv。可手动选择程序，绑定到当前用户的偏好文件。选择后立即保存播放器路径，不会顺带保存其他设置修改。若无法自动唤起，可在播放弹窗复制仅本机可用的地址。视频预览不包含播放器或解码库。
+- Windows 根据常见目录、App Paths 与已安装应用记录查找 mpv.net、mpv、VLC、PotPlayer、MPC-HC、MPC-BE 和 Windows Media Player。Mac 优先 IINA，Linux 优先 mpv。可手动选择程序，绑定到当前用户的偏好文件。选择后立即保存播放器路径，不会顺带保存其他设置修改。若无法自动唤起，可在播放弹窗复制仅本机可用的地址。视频预览不包含播放器或解码库。
+
+### 复测 Windows 外部播放器
+
+关闭已有的 mpv.net 窗口，准备一个超过 95 秒的无声 MP4 样片。将环境变量 CIRROPORT_TEST_MP4 指向样片的绝对路径，在仓库根目录执行以下命令。
+
+```powershell
+.\scripts\cargo-windows.cmd test -p cirroport --lib --locked installed_player_streams_and_seeks -- --ignored --nocapture
+```
+
+这项测试使用真实的播放器检测和本机预览服务。它通过 mpv 的本地 IPC 确认解码器和播放时间，跳转到第 90 秒，随后在播放器仍运行时关闭预览并验证端口释放。测试无需网盘凭证，默认测试套件会跳过此项。
 
 ### Windows 内存对照
 

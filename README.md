@@ -6,7 +6,7 @@
 
 一款用 Rust 和 Slint 开发的原生桌面网盘客户端。在同一个窗口浏览网盘和本机目录，查看文件详情与传输任务。界面与网盘引擎在同一进程内运行。仅在播放云端视频时临时打开本机播放地址。
 
-**0.2.4-dev · 开发预览**　[更新记录](CHANGELOG.md) · [主分支提交](https://github.com/yasingf/CirroPort/commits/main/) · [三平台构建](https://github.com/yasingf/CirroPort/actions/workflows/desktop.yml) · [开发指南](docs/desktop.md)
+**0.2.5-dev · 开发预览**　[更新记录](CHANGELOG.md) · [主分支提交](https://github.com/yasingf/CirroPort/commits/main/) · [三平台构建](https://github.com/yasingf/CirroPort/actions/workflows/desktop.yml) · [开发指南](docs/desktop.md)
 
 ![Windows 文件列表、批量操作和详情面板](docs/screenshots/windows-files.png)
 
@@ -39,7 +39,7 @@
 双击文件或选中后点击「预览文本」「播放视频」。
 
 - 文本支持 TXT、Markdown、日志、CSV、JSON、代码和字幕等。显示开头至多 64 KiB、2,048 行，支持 UTF-8、带字节序标记的 UTF-16 和常见 GBK 文本。HTML 只显示源码。
-- 视频支持 MP4、MKV、MOV、WebM 等容器。在「系统设置 → 外观与通用 → 视频播放器 → 更改」选择已安装的程序，便携版可用「选择其他程序…」。播放窗口里的「切换播放器」会关闭旧的本机地址，重新打开同一视频。选择会立即保存。需要播放器支持 HTTP 网络流及该视频的编码。
+- 视频支持 MP4、MKV、MOV、WebM 等容器。在「系统设置 → 外观与通用 → 视频播放器 → 更改」选择已安装的程序，Windows 会优先查找 mpv.net，支持通过安装记录识别装在其他盘的播放器。便携版可用「选择其他程序…」。播放窗口里的「切换播放器」会关闭旧的本机地址，重新打开同一视频。选择会立即保存。需要播放器支持 HTTP 网络流及该视频的编码。
 - 播放器通过仅限本机的临时地址请求数据。CirroPort 按需读取并转发，每次向网盘请求最多 4 MiB。可拖动进度条，客户端不会在下载目录创建完整视频。播放器可能预读、缓存或写入播放历史。完整观看仍会消耗相应流量。
 - 播放期间请保持预览弹窗打开。关闭弹窗或连续两分钟没有连接后，播放地址失效。可在播放器内手动打开复制的本机地址，请勿公开。
 
@@ -47,7 +47,7 @@
 | --- | --- |
 | ![提取码和分享有效期](docs/screenshots/share-dialog.png) | ![在客户端内阅读文本](docs/screenshots/text-preview.png) |
 
-真实百度账号下的容量、分享、预览仍需联调。容量查询失败会显示原因，点击侧栏的「重试」重新查询。
+已在 Windows 上用 mpv.net 7.1.2.0 和本机 H.264 样片验证播放、跳转和关闭预览。真实百度账号下的容量、分享、预览仍需联调。容量查询失败会显示原因，点击侧栏的「重试」重新查询。
 
 ## 下载文件
 

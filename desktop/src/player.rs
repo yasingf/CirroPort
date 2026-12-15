@@ -55,7 +55,12 @@ impl Session {
 
     async fn bind(source: Source, size: u64, ext: &str) -> Option<Self> {
         let content_type = mime(ext)?;
-        let listener = TcpListener::bind("127.0.0.1:0").await.ok()?;
+        // The player is spawned while this listener is live. Use std's
+        // non-inheritable socket so closing a preview immediately frees the
+        // port on Windows, even while the external player stays open.
+        let socket = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).ok()?;
+        socket.set_nonblocking(true).ok()?;
+        let listener = TcpListener::from_std(socket).ok()?;
         let host = listener.local_addr().ok()?.to_string();
         let mut token = [0u8; 16];
         rand::rngs::OsRng.try_fill_bytes(&mut token).ok()?;
@@ -196,9 +201,28 @@ impl Video {
     }
 }
 
+#[cfg(all(test, windows))]
+#[path = "mpv_test.rs"]
+mod mpv_test;
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn preview_socket_cannot_leak_to_a_child_process() {
+        use std::os::windows::io::AsRawSocket;
+        use windows_sys::Win32::Foundation::{GetHandleInformation, HANDLE_FLAG_INHERIT};
+        let session = Session::bind(Source::Fixture(vec![0]), 1, "mp4")
+            .await
+            .unwrap();
+        let mut flags = 0;
+        // The listener owns this socket for the duration of the call.
+        let ok = unsafe { GetHandleInformation(session.listener.as_raw_socket() as _, &mut flags) };
+        assert_ne!(ok, 0);
+        assert_eq!(flags & HANDLE_FLAG_INHERIT, 0);
+    }
+
     #[test]
     fn byte_ranges_support_seeking_and_suffixes() {
         for (v, expect) in [

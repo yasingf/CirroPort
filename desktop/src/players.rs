@@ -31,6 +31,9 @@ const KNOWN: &[(&str, &str)] = &[
     ("GNOME Videos", "totem"),
 ];
 
+#[cfg(windows)]
+mod registry;
+
 fn roots() -> Vec<PathBuf> {
     #[cfg(windows)]
     {
@@ -89,10 +92,12 @@ fn name(path: &str) -> String {
         return "自动选择".into();
     }
     let path = Path::new(path);
-    if let Some((name, _)) = KNOWN
-        .iter()
-        .find(|(_, p)| Path::new(p).file_name() == path.file_name())
-    {
+    if let Some((name, _)) = KNOWN.iter().find(|(_, p)| {
+        Path::new(p)
+            .file_name()
+            .zip(path.file_name())
+            .is_some_and(|(a, b)| a.eq_ignore_ascii_case(b))
+    }) {
         return name.to_string();
     }
     path.file_stem()
@@ -101,13 +106,31 @@ fn name(path: &str) -> String {
         .into_owned()
 }
 
-fn installed() -> Vec<PathBuf> {
+pub(super) fn installed() -> Vec<PathBuf> {
     let mut found = Vec::new();
     let roots = roots();
+    #[cfg(windows)]
+    let registered = registry::installed();
     for (_, relative) in KNOWN {
-        for root in &roots {
-            let path = root.join(relative);
-            if valid(&path) && path.to_str().is_some() && !found.contains(&path) {
+        let candidates = roots.iter().map(|root| root.join(relative));
+        #[cfg(windows)]
+        let candidates = candidates.chain(
+            registered
+                .iter()
+                .filter(|path| registry::matches_program(path, relative))
+                .cloned(),
+        );
+        for path in candidates {
+            if valid(&path)
+                && path.to_str().is_some()
+                && !found.iter().any(|p: &PathBuf| {
+                    if cfg!(windows) {
+                        p.as_os_str().eq_ignore_ascii_case(path.as_os_str())
+                    } else {
+                        p == &path
+                    }
+                })
+            {
                 found.push(path);
             }
         }
@@ -115,9 +138,9 @@ fn installed() -> Vec<PathBuf> {
     found
 }
 
-fn launch(path: &Path, url: &str) -> bool {
+pub(super) fn command(path: &Path, url: &str) -> Option<Command> {
     if !valid(path) || !url.starts_with("http://127.0.0.1:") {
-        return false;
+        return None;
     }
     #[cfg(target_os = "macos")]
     let mut cmd = {
@@ -132,7 +155,12 @@ fn launch(path: &Path, url: &str) -> bool {
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW for console players
     }
-    let Ok(mut child) = cmd.arg(url).spawn() else {
+    cmd.arg(url);
+    Some(cmd)
+}
+
+fn launch(path: &Path, url: &str) -> bool {
+    let Some(mut child) = command(path, url).and_then(|mut cmd| cmd.spawn().ok()) else {
         return false;
     };
     #[cfg(unix)]
