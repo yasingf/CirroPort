@@ -6,8 +6,8 @@ use crate::downloader::{
     TaskScheduleInfo, TaskStatus, UrlHealthManager,
 };
 use crate::persistence::{DownloadRecoveryInfo, PersistenceManager, TaskMetadata};
-use crate::server::events::{DownloadEvent, ProgressThrottler, TaskEvent};
-use crate::server::websocket::WebSocketManager;
+use crate::runtime::events::{DownloadEvent, ProgressThrottler, TaskEvent};
+use crate::runtime::dispatch::EventBus;
 use crate::task_slot_pool::{TaskPriority, TaskSlotPool};
 use anyhow::{Context, Result};
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -182,7 +182,7 @@ struct TaskStartDeps {
     engine: Arc<DownloadEngine>,
     chunk_scheduler: ChunkScheduler,
     persistence_manager: Option<Arc<Mutex<PersistenceManager>>>,
-    ws_manager: Arc<RwLock<Option<Arc<WebSocketManager>>>>,
+    ws_manager: Arc<RwLock<Option<Arc<EventBus>>>>,
     folder_progress_tx: Arc<RwLock<Option<tokio::sync::mpsc::UnboundedSender<String>>>>,
     backup_notification_tx:
         Arc<RwLock<Option<tokio::sync::mpsc::UnboundedSender<BackupTransferNotification>>>>,
@@ -221,8 +221,8 @@ pub struct DownloadManager {
     max_concurrent_tasks: Arc<AtomicUsize>,
     /// 🔥 持久化管理器引用（可选）
     persistence_manager: Option<Arc<Mutex<PersistenceManager>>>,
-    /// 🔥 WebSocket 管理器
-    ws_manager: Arc<RwLock<Option<Arc<WebSocketManager>>>>,
+    /// 🔥 事件总线
+    ws_manager: Arc<RwLock<Option<Arc<EventBus>>>>,
     /// 🔥 文件夹进度通知发送器（由子任务进度变化触发）
     folder_progress_tx: Arc<RwLock<Option<tokio::sync::mpsc::UnboundedSender<String>>>>,
     /// 🔥 备份任务统一通知发送器（进度、状态、完成、失败等）
@@ -508,17 +508,17 @@ impl DownloadManager {
         self.engine.update_proxy_and_rebuild_client(new_proxy);
     }
 
-    /// 🔥 设置 WebSocket 管理器
+    /// 🔥 设置 事件总线
     ///
-    /// 由 AppState 在初始化时调用，注入 WebSocket 管理器用于直接推送
-    pub async fn set_ws_manager(&self, ws_manager: Arc<WebSocketManager>) {
+    /// 由 AppState 在初始化时调用，注入 事件总线用于直接推送
+    pub async fn set_ws_manager(&self, ws_manager: Arc<EventBus>) {
         let mut guard = self.ws_manager.write().await;
         *guard = Some(ws_manager);
-        info!("下载管理器已设置 WebSocket 管理器");
+        info!("下载管理器已设置 事件总线");
     }
 
-    /// 🔥 获取 WebSocket 管理器引用
-    pub async fn get_ws_manager(&self) -> Option<Arc<WebSocketManager>> {
+    /// 🔥 获取 事件总线引用
+    pub async fn get_ws_manager(&self) -> Option<Arc<EventBus>> {
         let guard = self.ws_manager.read().await;
         guard.clone()
     }
@@ -575,7 +575,7 @@ impl DownloadManager {
 
     /// 🔥 发布下载事件
     async fn publish_event(&self, event: DownloadEvent) {
-        // 🔥 如果是备份任务，不发送普通的 WebSocket 事件
+        // 🔥 如果是备份任务，不发送普通的 本地事件 事件
         // 备份任务的事件由 AutoBackupManager 统一处理
         if event.is_backup() {
             return;
@@ -1295,7 +1295,7 @@ impl DownloadManager {
         error_msg: String,
         waiting_queue: Arc<RwLock<VecDeque<String>>>,
         cancellation_tokens: Arc<RwLock<HashMap<String, CancellationToken>>>,
-        ws_manager: Option<Arc<WebSocketManager>>,
+        ws_manager: Option<Arc<EventBus>>,
         persistence_manager: Option<Arc<Mutex<PersistenceManager>>>,
         tasks: Arc<RwLock<HashMap<String, Arc<Mutex<DownloadTask>>>>>,
         task_slot_pool: Arc<crate::task_slot_pool::TaskSlotPool>,
@@ -1445,7 +1445,7 @@ impl DownloadManager {
 
         // 发布任务失败事件：备份任务走 BackupTransferNotification::Failed
         // （publish_event / send_if_subscribed 路径对备份任务统一交给 AutoBackupManager 消费），
-        // 普通下载任务保持原有的 WebSocket 路径。
+        // 普通下载任务保持原有的 本地事件 路径。
         if is_backup {
             if let Some(ref tx) = backup_notification_tx {
                 use crate::autobackup::events::TransferTaskType;
@@ -2136,7 +2136,7 @@ impl DownloadManager {
         };
         tokio::spawn(async move {
             let _worker_guard = worker_guard;
-            // 获取 WebSocket 管理器和文件夹进度发送器
+            // 获取 事件总线和文件夹进度发送器
             let ws_manager = ws_manager_arc_clone.read().await.clone();
             let folder_progress_tx = folder_progress_tx_arc_clone.read().await.clone();
             let backup_notification_tx = backup_notification_tx_arc_clone.read().await.clone();
@@ -2243,7 +2243,7 @@ impl DownloadManager {
                             let _ = tx.send(notification);
                         }
                     } else if let Some(ref ws) = ws_manager {
-                        // 普通任务：发送到 WebSocket
+                        // 普通任务：发送到 本地事件
                         ws.send_if_subscribed(
                             TaskEvent::Download(DownloadEvent::StatusChanged {
                                 task_id: id_clone.clone(),
@@ -2679,7 +2679,7 @@ impl DownloadManager {
         };
         tokio::spawn(async move {
             let _worker_guard = worker_guard;
-            // 获取 WebSocket 管理器和文件夹进度发送器
+            // 获取 事件总线和文件夹进度发送器
             let ws_manager = ws_manager_arc.read().await.clone();
             let folder_progress_tx = folder_progress_tx_arc.read().await.clone();
             let backup_notification_tx = backup_notification_tx_arc.read().await.clone();
@@ -2787,7 +2787,7 @@ impl DownloadManager {
                             let _ = tx.send(notification);
                         }
                     } else if let Some(ref ws) = ws_manager {
-                        // 普通任务：发送到 WebSocket
+                        // 普通任务：发送到 本地事件
                         ws.send_if_subscribed(
                             TaskEvent::Download(DownloadEvent::StatusChanged {
                                 task_id: task_id_clone.clone(),
@@ -3858,7 +3858,7 @@ impl DownloadManager {
                     chunk_scheduler.cancel_task(&task_id).await;
 
                     // 发送终态失败通知：备份任务走 BackupTransferNotification::Failed，
-                    // 普通下载任务保持原有的 WebSocket 路径。
+                    // 普通下载任务保持原有的 本地事件 路径。
                     if is_backup {
                         let tx_guard = backup_notification_tx_arc.read().await;
                         if let Some(tx) = tx_guard.as_ref() {
@@ -3883,7 +3883,7 @@ impl DownloadManager {
                     } else {
                         let ws_guard = ws_manager.read().await;
                         if let Some(ref ws) = *ws_guard {
-                            use crate::server::events::{DownloadEvent, TaskEvent};
+                            use crate::runtime::events::{DownloadEvent, TaskEvent};
                             ws.send_if_subscribed(
                                 TaskEvent::Download(DownloadEvent::Failed {
                                     task_id: task_id.clone(),

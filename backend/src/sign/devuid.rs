@@ -17,7 +17,7 @@
 ///
 /// # 示例
 /// ```
-/// use cirroport_server::sign::devuid::generate_devuid;
+/// use cirroport_engine::sign::devuid::generate_devuid;
 /// let devuid = generate_devuid("test_bduss");
 /// // 输出类似: "5D41402ABC4B2A76B9719D911017C592|0"
 /// ```

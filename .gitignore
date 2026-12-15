@@ -6,12 +6,6 @@
 *.pdb
 .pids/
 
-# Node.js / Frontend
-/frontend/node_modules/
-/frontend/dist/
-/frontend/.vite/
-frontend/vite.local.config.ts
-/frontend/dist-ssr/
 *.local
 
 # 下载文件

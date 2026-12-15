@@ -425,14 +425,14 @@ mod tests {
         let filter = FilterService::new(
             vec!["txt".to_string(), "md".to_string()],
             vec!["exe".to_string()],
-            vec!["node_modules".to_string()],
+            vec!["build_cache".to_string()],
             1024 * 1024, // 1MB
             100,
         );
         assert!(filter.include_extensions.contains("txt"));
         assert!(filter.include_extensions.contains("md"));
         assert!(filter.exclude_extensions.contains("exe"));
-        assert!(filter.exclude_directories.contains("node_modules"));
+        assert!(filter.exclude_directories.contains("build_cache"));
         assert_eq!(filter.max_file_size, 1024 * 1024);
         assert_eq!(filter.min_file_size, 100);
     }
@@ -520,24 +520,24 @@ mod tests {
     #[test]
     fn test_filter_service_should_process_exclude_directory() {
         let dir = tempdir().unwrap();
-        let node_modules = dir.path().join("node_modules");
-        std::fs::create_dir(&node_modules).unwrap();
-        let file_in_node_modules = node_modules.join("test.txt");
+        let build_cache = dir.path().join("build_cache");
+        std::fs::create_dir(&build_cache).unwrap();
+        let file_in_build_cache = build_cache.join("test.txt");
         let normal_file = dir.path().join("test.txt");
 
-        File::create(&file_in_node_modules).unwrap().write_all(b"hello").unwrap();
+        File::create(&file_in_build_cache).unwrap().write_all(b"hello").unwrap();
         File::create(&normal_file).unwrap().write_all(b"hello").unwrap();
 
         let filter = FilterService::new(
             vec![],
             vec![],
-            vec!["node_modules".to_string()],
+            vec!["build_cache".to_string()],
             0,
             0,
         );
 
         assert!(filter.should_process(&normal_file).unwrap());
-        assert!(!filter.should_process(&file_in_node_modules).unwrap());
+        assert!(!filter.should_process(&file_in_build_cache).unwrap());
     }
 
     #[test]

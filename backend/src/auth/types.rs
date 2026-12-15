@@ -75,7 +75,7 @@ pub struct AccountSummary {
     pub used_space: Option<u64>,
     /// 持久化的账号自定义配置
     ///
-    /// 暴露用途：前端 `BudgetPanel.vue` 在初始化每账号配置表单时优先采用真实持久化
+    /// 暴露用途：前端 `配额设置` 在初始化每账号配置表单时优先采用真实持久化
     /// 值，避免用 VIP 推荐默认值重建表单后用户点保存覆盖旧 `accounts.json` 自定义
     /// （`auto_apply_recommended=false` + 自定义 threads/concurrent/retries/skip_hidden_files
     /// 的账号）。

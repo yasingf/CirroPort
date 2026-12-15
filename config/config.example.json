@@ -1,14 +1,5 @@
 {
   "version": "1.10.0",
-  "server": {
-    "host": "127.0.0.1",
-    "port": 8080,
-    "https": true,
-    "cors": {
-      "enabled": true,
-      "origins": ["*"]
-    }
-  },
   "download": {
     "dir": "/downloads",
     "max_concurrent": 10,

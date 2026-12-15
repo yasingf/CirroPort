@@ -4,8 +4,8 @@ use crate::auth::types::Uid;
 use crate::autobackup::record::BackupRecordManager;
 use crate::downloader::{DownloadManager, DownloadTask, TaskStatus};
 use crate::netdisk::{ClientPool, NetdiskClient};
-use crate::server::events::{DownloadEvent, FolderEvent, TaskEvent};
-use crate::server::websocket::WebSocketManager;
+use crate::runtime::events::{DownloadEvent, FolderEvent, TaskEvent};
+use crate::runtime::dispatch::EventBus;
 use anyhow::{anyhow, Context, Result};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -56,8 +56,8 @@ pub struct FolderDownloadManager {
     download_dir: Arc<RwLock<PathBuf>>,
     /// WAL 目录（用于文件夹持久化）
     wal_dir: Arc<RwLock<Option<PathBuf>>>,
-    /// 🔥 WebSocket 管理器
-    ws_manager: Arc<RwLock<Option<Arc<WebSocketManager>>>>,
+    /// 🔥 事件总线
+    ws_manager: Arc<RwLock<Option<Arc<EventBus>>>>,
     /// 🔥 文件夹进度通知发送器（由子任务触发，发送 group_id）
     folder_progress_tx: Arc<RwLock<Option<mpsc::UnboundedSender<String>>>>,
     /// 🔥 任务完成通知发送器
@@ -146,7 +146,7 @@ struct RefillBatch {
 ///
 /// 做成自由函数的理由同 `persist_folder_state`：任务完成监听器拿不到 `&self`。
 async fn publish_skipped_event(
-    ws_manager: &Arc<RwLock<Option<Arc<WebSocketManager>>>>,
+    ws_manager: &Arc<RwLock<Option<Arc<EventBus>>>>,
     folder_id: &str,
     relative_path: &str,
     owner_uid: crate::auth::Uid,
@@ -470,11 +470,11 @@ impl FolderDownloadManager {
         info!("文件夹下载管理器已设置持久化管理器");
     }
 
-    /// 🔥 设置 WebSocket 管理器
-    pub async fn set_ws_manager(&self, ws_manager: Arc<WebSocketManager>) {
+    /// 🔥 设置 事件总线
+    pub async fn set_ws_manager(&self, ws_manager: Arc<EventBus>) {
         let mut ws = self.ws_manager.write().await;
         *ws = Some(ws_manager);
-        info!("文件夹下载管理器已设置 WebSocket 管理器");
+        info!("文件夹下载管理器已设置 事件总线");
     }
 
     /// 🔥 设置备份记录管理器（用于文件夹名还原）
@@ -1460,7 +1460,7 @@ impl FolderDownloadManager {
                     None => continue,
                 };
 
-                // 获取 WebSocket 管理器
+                // 获取 事件总线
                 let ws = {
                     let guard = ws_manager.read().await;
                     guard.clone()

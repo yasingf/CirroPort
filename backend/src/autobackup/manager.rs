@@ -21,8 +21,8 @@ use crate::autobackup::TransferTaskStatus;
 use crate::common::{ProxyConfig, ProxyFallbackManager};
 use crate::downloader::DownloadManager;
 use crate::encryption::{EncryptionConfigStore, EncryptionService, SnapshotManager};
-use crate::server::events::{BackupEvent as WsBackupEvent, TaskEvent};
-use crate::server::websocket::WebSocketManager;
+use crate::runtime::events::{BackupEvent as WsBackupEvent, TaskEvent};
+use crate::runtime::dispatch::EventBus;
 use crate::uploader::UploadManager;
 use crate::UploadTaskStatus;
 use anyhow::{anyhow, Result};
@@ -70,9 +70,9 @@ pub struct AutoBackupManager {
     db_path: PathBuf,
     /// 临时文件目录
     temp_dir: PathBuf,
-    /// WebSocket 管理器（用于发送实时事件）
+    /// 事件总线（用于发送实时事件）
     /// 使用 Weak 引用避免循环引用导致的内存泄漏
-    ws_manager: Arc<RwLock<Option<Weak<WebSocketManager>>>>,
+    ws_manager: Arc<RwLock<Option<Weak<EventBus>>>>,
     /// 上传管理器引用（用于复用现有上传功能）
     /// 使用 Weak 引用避免循环引用导致的内存泄漏
     ///
@@ -1577,7 +1577,7 @@ impl AutoBackupManager {
             RwLock<Option<Arc<DashMap<crate::auth::Uid, Arc<UploadManager>>>>>,
         >,
         persistence_manager: Arc<BackupPersistenceManager>,
-        ws_manager: Arc<RwLock<Option<Weak<WebSocketManager>>>>,
+        ws_manager: Arc<RwLock<Option<Weak<EventBus>>>>,
         record_manager: Arc<BackupRecordManager>,
         _configs: Arc<DashMap<String, BackupConfig>>,
         encryption_config_store: Arc<EncryptionConfigStore>,
@@ -2248,7 +2248,7 @@ impl AutoBackupManager {
             RwLock<Option<Arc<DashMap<crate::auth::Uid, Arc<DownloadManager>>>>>,
         >,
         persistence_manager: Arc<BackupPersistenceManager>,
-        ws_manager: Arc<RwLock<Option<Weak<WebSocketManager>>>>,
+        ws_manager: Arc<RwLock<Option<Weak<EventBus>>>>,
         record_manager: Arc<BackupRecordManager>,
         proxy_config: Option<ProxyConfig>,
         fallback_mgr: Option<Arc<ProxyFallbackManager>>,
@@ -3341,7 +3341,7 @@ impl AutoBackupManager {
     /// 必须显式传入 `owner_uid`，由调用方
     /// 在持有 `tasks` 引用时从 `task.owner_uid` / `config.owner_uid` 取出。
     fn publish_status_changed_static(
-        ws_manager: &Arc<RwLock<Option<Weak<WebSocketManager>>>>,
+        ws_manager: &Arc<RwLock<Option<Weak<EventBus>>>>,
         task_id: &str,
         old_status: &str,
         new_status: &str,
@@ -3366,7 +3366,7 @@ impl AutoBackupManager {
 
     /// 发送进度事件（静态方法）
     fn publish_progress_static(
-        ws_manager: &Arc<RwLock<Option<Weak<WebSocketManager>>>>,
+        ws_manager: &Arc<RwLock<Option<Weak<EventBus>>>>,
         task: &BackupTask,
     ) {
         let ws = ws_manager.read();
@@ -3394,7 +3394,7 @@ impl AutoBackupManager {
 
     /// 发送任务完成事件（静态方法）
     fn publish_task_completed_static(
-        ws_manager: &Arc<RwLock<Option<Weak<WebSocketManager>>>>,
+        ws_manager: &Arc<RwLock<Option<Weak<EventBus>>>>,
         task: &BackupTask,
     ) {
         let ws = ws_manager.read();
@@ -3423,7 +3423,7 @@ impl AutoBackupManager {
     ///
     /// 调用方需显式传 `owner_uid`。
     fn publish_task_failed_static(
-        ws_manager: &Arc<RwLock<Option<Weak<WebSocketManager>>>>,
+        ws_manager: &Arc<RwLock<Option<Weak<EventBus>>>>,
         task_id: &str,
         error: &str,
         owner_uid: Option<u64>,
@@ -3448,7 +3448,7 @@ impl AutoBackupManager {
     ///
     /// 仅用于进度更新，不包含状态变更
     fn publish_file_progress_static(
-        ws_manager: &Arc<RwLock<Option<Weak<WebSocketManager>>>>,
+        ws_manager: &Arc<RwLock<Option<Weak<EventBus>>>>,
         task_id: &str,
         file_task: &BackupFileTask,
         owner_uid: Option<u64>,
@@ -3495,7 +3495,7 @@ impl AutoBackupManager {
     ///
     /// 当文件任务状态变更时调用，用于实时更新前端文件列表状态
     fn publish_file_status_changed_static(
-        ws_manager: &Arc<RwLock<Option<Weak<WebSocketManager>>>>,
+        ws_manager: &Arc<RwLock<Option<Weak<EventBus>>>>,
         task_id: &str,
         file_task_id: &str,
         file_name: &str,
@@ -5160,15 +5160,15 @@ impl AutoBackupManager {
         self.temp_dir.exists() && self.temp_dir.is_dir()
     }
 
-    // ==================== WebSocket 事件 ====================
+    // ==================== 本地事件 事件 ====================
 
-    /// 设置 WebSocket 管理器
+    /// 设置 事件总线
     ///
     /// 使用 Weak 引用存储，避免循环引用导致的内存泄漏
-    pub fn set_ws_manager(&self, ws_manager: Arc<WebSocketManager>) {
+    pub fn set_ws_manager(&self, ws_manager: Arc<EventBus>) {
         let mut ws = self.ws_manager.write();
         *ws = Some(Arc::downgrade(&ws_manager));
-        tracing::info!("自动备份管理器已设置 WebSocket 管理器（Weak 引用）");
+        tracing::info!("自动备份管理器已设置 事件总线（Weak 引用）");
     }
 
     /// 设置上传管理器
@@ -6704,7 +6704,7 @@ impl AutoBackupManager {
                         //   - 从 pending_*_task_ids 移除 transfer_task_id
                         //   - 从 transfer_task_map 移除映射
                         //   - 把对应 file_task 标 Failed、failed_count++
-                        //   - 发送 file_status_changed WebSocket 事件
+                        //   - 发送 file_status_changed 本地事件 事件
                         //   - 检查 all_completed 后落父任务终态（Failed / PartiallyCompleted）
                         //   - 持久化、发送进度事件
                         // 这与"该 transfer 被外部删除导致这个文件最终没成功"的语义完全一致。
@@ -6856,7 +6856,7 @@ impl AutoBackupManager {
                         tracing::debug!("文件任务 {} 已失败", file_task_id);
                     }
 
-                    // 🔥 发送文件状态变更事件到 WebSocket
+                    // 🔥 发送文件状态变更事件到 本地事件
                     let file_name = file_task
                         .local_path
                         .file_name()
@@ -7321,7 +7321,7 @@ impl AutoBackupManager {
 
     /// 处理传输任务进度事件
     ///
-    /// 当上传或下载任务进度更新时，更新对应的备份任务进度并发送 WebSocket 事件
+    /// 当上传或下载任务进度更新时，更新对应的备份任务进度并发送 本地事件 事件
     /// transfer_task_id: 上传/下载任务ID
     /// transferred_bytes: 当前已传输字节数
     /// total_bytes: 该任务的总字节数
@@ -7394,7 +7394,7 @@ impl AutoBackupManager {
 
             task.transferred_bytes = total_transferred;
 
-            // 发送进度事件到 WebSocket（实时更新前端）
+            // 发送进度事件到 本地事件（实时更新前端）
             Self::publish_progress_static(&self.ws_manager, task);
 
             break; // 找到对应的备份任务后退出循环
@@ -7403,9 +7403,9 @@ impl AutoBackupManager {
 
     /// 处理解密开始通知
     ///
-    /// 更新文件任务状态为解密中，并发送 WebSocket 事件
+    /// 更新文件任务状态为解密中，并发送 本地事件 事件
     async fn handle_decrypt_started(&self, transfer_task_id: &str, file_name: &str) {
-        use crate::server::events::BackupEvent as WsBackupEvent;
+        use crate::runtime::events::BackupEvent as WsBackupEvent;
 
         for mut entry in self.tasks.iter_mut() {
             let task = entry.value_mut();
@@ -7450,7 +7450,7 @@ impl AutoBackupManager {
         processed_bytes: u64,
         total_bytes: u64,
     ) {
-        use crate::server::events::BackupEvent as WsBackupEvent;
+        use crate::runtime::events::BackupEvent as WsBackupEvent;
 
         for mut entry in self.tasks.iter_mut() {
             let task = entry.value_mut();
@@ -7491,7 +7491,7 @@ impl AutoBackupManager {
         original_name: &str,
         _decrypted_path: &str,
     ) {
-        use crate::server::events::BackupEvent as WsBackupEvent;
+        use crate::runtime::events::BackupEvent as WsBackupEvent;
 
         for mut entry in self.tasks.iter_mut() {
             let task = entry.value_mut();
@@ -7533,7 +7533,7 @@ impl AutoBackupManager {
     /// 处理传输任务状态变更事件
     ///
     /// 当上传或下载任务状态变更时，更新对应的备份文件任务状态，
-    /// 持久化到数据库，并发送 WebSocket 事件
+    /// 持久化到数据库，并发送 本地事件 事件
     async fn handle_transfer_status_changed(
         &self,
         transfer_task_id: &str,
@@ -7638,7 +7638,7 @@ impl AutoBackupManager {
                             }
                         }
 
-                        // 🔥 发送文件状态变更事件到 WebSocket
+                        // 🔥 发送文件状态变更事件到 本地事件
                         let owner_uid_for_event = task.owner_uid;
                         Self::publish_file_status_changed_static(
                             &self.ws_manager,
@@ -7842,10 +7842,10 @@ impl AutoBackupManager {
         Ok(task_count)
     }
 
-    /// 安全获取 WebSocket 管理器
+    /// 安全获取 事件总线
     ///
     /// 从 Weak 引用升级为 Arc，如果原始对象已被销毁则返回 None
-    pub fn get_ws_manager(&self) -> Option<Arc<WebSocketManager>> {
+    pub fn get_ws_manager(&self) -> Option<Arc<EventBus>> {
         self.ws_manager
             .read()
             .as_ref()
@@ -7872,7 +7872,7 @@ impl AutoBackupManager {
             .and_then(|weak| weak.upgrade())
     }
 
-    /// 发送备份事件到 WebSocket
+    /// 发送备份事件到 本地事件
     fn publish_event(&self, event: WsBackupEvent) {
         // 使用安全获取方法，处理 Weak 引用升级
         if let Some(ws_manager) = self.get_ws_manager() {

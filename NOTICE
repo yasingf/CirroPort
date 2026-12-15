@@ -2,7 +2,7 @@ CirroPort
 This project is derived from BaiduPCS-Rust by komorebiCarry and contributors.
 Upstream: https://github.com/komorebiCarry/BaiduPCS-Rust
 
-CirroPort changes the product name, packaging, Web client and server branding,
-and adds a native desktop workspace and provider adapters. The original
-license and additional terms for multi-account use are included in LICENSE.
+CirroPort replaces the Web client and server with a native Rust desktop app,
+adds provider adapters and an in-process event bus. Upstream licensing and
+multi-account terms are preserved in LICENSE.
 Baidu Netdisk is a third-party service. This project is independently developed.

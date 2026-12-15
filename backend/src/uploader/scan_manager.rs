@@ -1,7 +1,7 @@
 //! 文件夹扫描管理器
 //!
 //! 异步扫描大文件夹，分批创建上传任务，支持：
-//! - 后台扫描 + WebSocket 进度推送
+//! - 后台扫描 + 本地事件 进度推送
 //! - 检查点持久化与断点恢复
 //! - 去重（通过 UploadManager.create_batch_tasks_dedup）
 //! - 取消扫描
@@ -18,8 +18,8 @@ use tokio_util::sync::CancellationToken;
 use tracing::{debug, error, info, warn};
 
 use crate::common::MemoryMonitor;
-use crate::server::events::{ScanEvent, TaskEvent};
-use crate::server::websocket::WebSocketManager;
+use crate::runtime::events::{ScanEvent, TaskEvent};
+use crate::runtime::dispatch::EventBus;
 use crate::uploader::folder::{BatchedScanIterator, ScanOptions, ScannedFile};
 use crate::uploader::UploadManager;
 
@@ -87,7 +87,7 @@ pub struct ScanManager {
     /// 注入后扫描子任务按 `owner_uid` 路由到对应账号的 `UploadManager`，
     /// 避免共享单例导致 owner=B 的扫描任务被加进 A 的 manager。
     upload_manager_pool: Arc<RwLock<Option<Arc<DashMap<crate::auth::Uid, Arc<UploadManager>>>>>>,
-    ws_manager: Arc<WebSocketManager>,
+    ws_manager: Arc<EventBus>,
     memory_monitor: Arc<MemoryMonitor>,
     wal_dir: PathBuf,
     max_pending_tasks: usize,
@@ -98,7 +98,7 @@ pub struct ScanManager {
 impl ScanManager {
     pub fn new(
         upload_manager: Arc<UploadManager>,
-        ws_manager: Arc<WebSocketManager>,
+        ws_manager: Arc<EventBus>,
         memory_monitor: Arc<MemoryMonitor>,
         wal_dir: PathBuf,
         max_pending_tasks: usize,
@@ -116,7 +116,7 @@ impl ScanManager {
     /// 多账号版本构造器
     pub fn new_with_owner(
         upload_manager: Arc<UploadManager>,
-        ws_manager: Arc<WebSocketManager>,
+        ws_manager: Arc<EventBus>,
         memory_monitor: Arc<MemoryMonitor>,
         wal_dir: PathBuf,
         max_pending_tasks: usize,
@@ -390,7 +390,7 @@ impl ScanManager {
         cancel_token: CancellationToken,
         active_scans: Arc<DashMap<String, ScanTaskInfo>>,
         upload_manager: Arc<UploadManager>,
-        ws_manager: Arc<WebSocketManager>,
+        ws_manager: Arc<EventBus>,
         _memory_monitor: Arc<MemoryMonitor>,
         wal_dir: PathBuf,
         max_pending_tasks: usize,

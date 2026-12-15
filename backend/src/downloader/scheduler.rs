@@ -5,8 +5,8 @@ use crate::downloader::{
 };
 use crate::encryption::service::EncryptionService;
 use crate::persistence::PersistenceManager;
-use crate::server::events::{DownloadEvent, ProgressThrottler, TaskEvent};
-use crate::server::websocket::WebSocketManager;
+use crate::runtime::events::{DownloadEvent, ProgressThrottler, TaskEvent};
+use crate::runtime::dispatch::EventBus;
 use anyhow::{Context, Result};
 use reqwest::Client;
 use std::collections::HashMap;
@@ -237,9 +237,9 @@ pub struct TaskScheduleInfo {
     /// 持久化管理器引用（可选）
     pub persistence_manager: Option<Arc<Mutex<PersistenceManager>>>,
 
-    // 🔥 WebSocket 管理器支持
-    /// WebSocket 管理器引用
-    pub ws_manager: Option<Arc<WebSocketManager>>,
+    // 🔥 事件总线支持
+    /// 事件总线引用
+    pub ws_manager: Option<Arc<EventBus>>,
 
     // 🔥 进度事件节流器（200ms 间隔，避免事件风暴）
     /// 任务级进度节流器，多个分片共享
@@ -1644,7 +1644,7 @@ impl ChunkScheduler {
         //
         // 但仅靠"翻状态字段 + 释放槽位"还不够：本函数原先无条件调用
         // `mark_completed()` / `mark_failed()` 覆盖状态、发送 `Completed` / `Failed`
-        // WebSocket 事件、归档到历史数据库、从 `manager.tasks` 移除、通知文件夹任务
+        // 本地事件 事件、归档到历史数据库、从 `manager.tasks` 移除、通知文件夹任务
         // 计数器、通知 AutoBackupManager。一旦解密协程在用户暂停后跑完，这些副作用
         // 都会触发，让"暂停文件夹"的语义彻底失效。
         //
@@ -2122,7 +2122,7 @@ impl ChunkScheduler {
                 });
             }
         } else {
-            // 普通任务：发送到 WebSocket
+            // 普通任务：发送到 本地事件
             if let Some(ref ws_manager) = task_info.ws_manager {
                 ws_manager.send_if_subscribed(
                     TaskEvent::Download(DownloadEvent::StatusChanged {
@@ -2271,7 +2271,7 @@ impl ChunkScheduler {
                             });
                         }
                     } else {
-                        // 普通任务：发送到 WebSocket
+                        // 普通任务：发送到 本地事件
                         if let Some(ref ws_manager) = ws_manager_clone {
                             ws_manager.send_if_subscribed(
                                 TaskEvent::Download(DownloadEvent::DecryptProgress {

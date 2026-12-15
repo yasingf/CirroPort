@@ -13,9 +13,6 @@ pub use env_detector::{EnvDetector, EnvInfo, OsType};
 pub use mount_detector::{MountDetector, MountPoint};
 pub use path_validator::{PathValidationResult, PathValidator};
 
-// Re-export WebAuthConfig from web_auth module
-pub use crate::web_auth::{AuthMode, WebAuthConfig};
-
 use crate::common::ProxyConfig;
 // 分片尺寸的两道上限常量与下载分片实现同源，避免两处各写一个 5MB / 10MB
 use crate::downloader::chunk::{MAX_RANGE_REQUEST_SIZE, SMALL_FILE_SINGLE_CHUNK_THRESHOLD};
@@ -26,8 +23,6 @@ pub const APP_CONFIG_PATH: &str = "config/app.toml";
 /// 应用配置
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppConfig {
-    /// 服务器配置
-    pub server: ServerConfig,
     /// 下载配置
     pub download: DownloadConfig,
     /// 上传配置
@@ -48,9 +43,6 @@ pub struct AppConfig {
     /// 自动备份配置
     #[serde(default)]
     pub autobackup: AutoBackupConfig,
-    /// Web 访问认证配置
-    #[serde(default)]
-    pub web_auth: WebAuthConfig,
     /// 分享直下配置
     #[serde(default)]
     pub share_direct_download: ShareDirectDownloadConfig,
@@ -650,17 +642,6 @@ impl Default for LogConfig {
             max_file_size: default_log_max_file_size(),
         }
     }
-}
-
-/// 服务器配置
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ServerConfig {
-    /// 监听地址
-    pub host: String,
-    /// 监听端口
-    pub port: u16,
-    /// CORS允许的源
-    pub cors_origins: Vec<String>,
 }
 
 /// 下载配置
@@ -1324,27 +1305,7 @@ impl Default for AppConfig {
                 .join("downloads")
         };
 
-        // Docker 环境使用 0.0.0.0 以便从宿主机访问，本地环境使用 127.0.0.1
-        let host = if env_info.is_docker {
-            "0.0.0.0".to_string()
-        } else {
-            "127.0.0.1".to_string()
-        };
-
-        tracing::info!(
-            "检测到环境: {} (Docker: {}), 使用默认下载目录: {:?}, 服务器监听地址: {}",
-            env_info.os_type.as_str(),
-            env_info.is_docker,
-            download_dir,
-            host
-        );
-
         Self {
-            server: ServerConfig {
-                host,
-                port: 18888,
-                cors_origins: vec!["*".to_string()],
-            },
             download: DownloadConfig {
                 download_dir,
                 default_directory: None,
@@ -1363,7 +1324,6 @@ impl Default for AppConfig {
             persistence: PersistenceConfig::default(),
             log: LogConfig::default(),
             autobackup: AutoBackupConfig::default(),
-            web_auth: WebAuthConfig::default(),
             share_direct_download: ShareDirectDownloadConfig::default(),
             network: NetworkConfig::default(),
             scan: ScanConfig::default(),
@@ -1497,7 +1457,7 @@ impl AppConfig {
     ///
     /// 所有写 app.toml 的路径最终都经过这里：全局互斥 + 临时文件 rename，
     /// 避免两个写入方交错、或写到一半被打断留下截断文件。
-    /// 仅在不应被下载目录等校验阻塞的场景直接调用（如 Web 认证开关）。
+    /// 仅在不应被下载目录等校验阻塞的场景直接调用（如 桌面认证开关）。
     pub async fn write_to_file(&self, path: &str) -> Result<()> {
         static WRITE_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
@@ -1602,7 +1562,6 @@ mod tests {
     #[tokio::test]
     async fn test_default_config() {
         let config = AppConfig::default();
-        assert_eq!(config.server.port, 18888); // 默认端口 18888
         assert_eq!(config.download.max_global_threads, 15); // SVIP 默认
     }
 
@@ -1705,7 +1664,6 @@ mod tests {
         config.save_to_file(path).await.unwrap();
 
         let loaded = AppConfig::load_from_file(path).await.unwrap();
-        assert_eq!(loaded.server.port, config.server.port);
         assert_eq!(
             loaded.download.max_global_threads,
             config.download.max_global_threads

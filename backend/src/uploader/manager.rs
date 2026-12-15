@@ -13,8 +13,8 @@ use crate::config::{UploadConfig, VipType};
 use crate::encryption::{EncryptionConfigStore, SnapshotManager};
 use crate::netdisk::NetdiskClient;
 use crate::persistence::{PersistenceManager, TaskMetadata, UploadRecoveryInfo};
-use crate::server::events::{ProgressThrottler, TaskEvent, UploadEvent};
-use crate::server::websocket::WebSocketManager;
+use crate::runtime::events::{ProgressThrottler, TaskEvent, UploadEvent};
+use crate::runtime::dispatch::EventBus;
 use crate::task_slot_pool::{TaskPriority, TaskSlotPool};
 use crate::uploader::{
     calculate_upload_task_max_chunks, FolderScanner, PcsServerHealthManager, ScanOptions,
@@ -96,8 +96,8 @@ pub struct UploadManager {
     skip_rapid_upload_default: Arc<AtomicBool>,
     /// 🔥 持久化管理器引用（使用单锁结构避免死锁）
     persistence_manager: Arc<Mutex<Option<Arc<Mutex<PersistenceManager>>>>>,
-    /// 🔥 WebSocket 管理器
-    ws_manager: Arc<RwLock<Option<Arc<WebSocketManager>>>>,
+    /// 🔥 事件总线
+    ws_manager: Arc<RwLock<Option<Arc<EventBus>>>>,
     /// 🔥 备份任务统一通知发送器（进度、状态、完成、失败等）
     backup_notification_tx:
         Arc<RwLock<Option<tokio::sync::mpsc::UnboundedSender<BackupTransferNotification>>>>,
@@ -379,11 +379,11 @@ impl UploadManager {
         Ok((block_list.clone(), block_list))
     }
 
-    /// 🔥 设置 WebSocket 管理器
-    pub async fn set_ws_manager(&self, ws_manager: Arc<WebSocketManager>) {
+    /// 🔥 设置 事件总线
+    pub async fn set_ws_manager(&self, ws_manager: Arc<EventBus>) {
         let mut ws = self.ws_manager.write().await;
         *ws = Some(ws_manager);
-        info!("上传管理器已设置 WebSocket 管理器");
+        info!("上传管理器已设置 事件总线");
     }
 
     /// 🔥 设置加密快照管理器（用于保存加密映射到 encryption_snapshots 表）
@@ -493,7 +493,7 @@ impl UploadManager {
 
     /// 🔥 发布上传事件
     async fn publish_event(&self, event: UploadEvent) {
-        // 🔥 如果是备份任务，不发送普通的 WebSocket 事件
+        // 🔥 如果是备份任务，不发送普通的 本地事件 事件
         // 备份任务的事件由 AutoBackupManager 统一处理
         if event.is_backup() {
             return;
@@ -515,7 +515,7 @@ impl UploadManager {
     /// * `local_path` - 原始文件路径
     /// * `original_size` - 原始文件大小
     /// * `is_backup` - 是否为备份任务
-    /// * `ws_manager` - WebSocket 管理器（用于发送事件）
+    /// * `ws_manager` - 事件总线（用于发送事件）
     /// * `task_slot_pool` - 任务槽池（用于失败时释放槽位）
     /// * `persistence_manager` - 持久化管理器（用于更新错误信息）
     /// * `encryption_config_store` - 加密配置存储（用于读取密钥）
@@ -528,7 +528,7 @@ impl UploadManager {
         local_path: &Path,
         original_size: u64,
         is_backup: bool,
-        ws_manager: Option<&Arc<crate::server::websocket::WebSocketManager>>,
+        ws_manager: Option<&Arc<crate::runtime::dispatch::EventBus>>,
         task_slot_pool: &Arc<TaskSlotPool>,
         persistence_manager: Option<&Arc<Mutex<PersistenceManager>>>,
         encryption_config_store: &Arc<EncryptionConfigStore>,
@@ -538,7 +538,7 @@ impl UploadManager {
     ) -> Result<PathBuf> {
         use crate::autobackup::config::EncryptionAlgorithm;
         use crate::encryption::service::EncryptionService;
-        use crate::server::events::BackupEvent;
+        use crate::runtime::events::BackupEvent;
 
         info!(
             "开始加密文件: task_id={}, path={:?}, size={}",
@@ -1029,7 +1029,7 @@ impl UploadManager {
                         }
                     }
                 } else {
-                    // 普通任务：发送 WebSocket 事件
+                    // 普通任务：发送 本地事件 事件
                     if let Some(ws) = ws_manager {
                         ws.send_if_subscribed(
                             TaskEvent::Upload(UploadEvent::EncryptCompleted {
@@ -4620,7 +4620,7 @@ impl UploadManager {
         task_arc: &Arc<Mutex<UploadTask>>,
         error_msg: String,
         task_slot_pool: &Arc<TaskSlotPool>,
-        ws_manager: Option<&Arc<crate::server::websocket::WebSocketManager>>,
+        ws_manager: Option<&Arc<crate::runtime::dispatch::EventBus>>,
         persistence_manager: Option<&Arc<Mutex<PersistenceManager>>>,
         backup_notification_tx: Option<
             &tokio::sync::mpsc::UnboundedSender<BackupTransferNotification>,
@@ -4765,7 +4765,7 @@ impl UploadManager {
                             }
                         }
                     } else {
-                        // 普通任务：发送 WebSocket 通知
+                        // 普通任务：发送 本地事件 通知
                         let ws_guard = ws_manager.read().await;
                         if let Some(ref ws) = *ws_guard {
                             ws.send_if_subscribed(

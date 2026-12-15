@@ -7,4 +7,4 @@ publish.workspace = true
 
 [dependencies]
 cirroport-core.workspace = true
-cirroport-server = { path = "../../backend" }
+cirroport-engine = { path = "../../backend" }

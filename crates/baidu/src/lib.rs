@@ -1,7 +1,7 @@
-//! Adapts one authenticated Baidu account. Does not start Axum or load Web sessions.
+//! Adapts one authenticated Baidu account.
 
 use cirroport_core::{Directory, Drive, Entry, ItemKind, ListError, Listing, Page};
-use cirroport_server::{FileItem, NetdiskClient};
+use cirroport_engine::{FileItem, NetdiskClient};
 use std::sync::Arc;
 
 pub const PROVIDER_NAME: &str = "百度网盘";

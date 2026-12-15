@@ -1,6 +1,6 @@
-//! CirroPort server library, derived from BaiduPCS-Rust.
+//! CirroPort engine, derived from BaiduPCS-Rust.
 
-/// Display name shared by the Web server, notifications and new TOTP enrollments.
+/// Display name shared by notifications and new TOTP enrollments.
 pub const PRODUCT_NAME: &str = "CirroPort";
 
 // 认证模块
@@ -9,8 +9,8 @@ pub mod auth;
 // 配置管理模块
 pub mod config;
 
-// Web服务器模块
-pub mod server;
+// 进程内事件与任务运行时
+pub mod runtime;
 
 // 签名算法模块
 pub mod sign;
@@ -48,8 +48,8 @@ pub mod encryption;
 // 🔥 任务槽池模块（下载和上传共用）
 pub mod task_slot_pool;
 
-// 🔥 Web 访问认证模块
-pub mod web_auth;
+// 桌面访问认证
+pub mod access;
 
 // 🔥 分享同步模块（订阅第三方分享并持续同步）
 pub mod share_sync;
@@ -65,7 +65,7 @@ pub use auth::{LoginRequest, LoginResponse, QRCode, QRCodeStatus, UserAuth};
 pub use config::AppConfig;
 pub use downloader::{DownloadManager, DownloadTask, TaskStatus};
 pub use netdisk::{FileItem, NetdiskClient};
-pub use server::AppState;
+pub use runtime::AppState;
 pub use sign::{generate_devuid, LocateSign};
 pub use uploader::{
     PcsServerHealthManager, RapidUploadChecker, RapidUploadHash, UploadEngine, UploadManager,

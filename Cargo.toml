@@ -1,11 +1,11 @@
 [workspace]
 resolver = "2"
 members = ["desktop", "crates/core", "crates/baidu"]
-# Preserve the server and standalone CLI build contexts, lockfiles and target paths.
+# Preserve the Rust engine and standalone CLI build contexts, lockfiles and target paths.
 exclude = ["backend", "decrypt-cli"]
 
 [workspace.package]
-version = "0.1.0-dev"
+version = "0.2.0-dev"
 edition = "2021"
 license-file = "LICENSE"
 publish = false

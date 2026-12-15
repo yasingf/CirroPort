@@ -4,8 +4,8 @@ use crate::config::{AppConfig, TransferConfig};
 use crate::downloader::{DownloadManager, FolderDownloadManager, FolderStatus, TaskStatus};
 use crate::netdisk::NetdiskClient;
 use crate::persistence::{PersistenceManager, TaskMetadata, TransferRecoveryInfo};
-use crate::server::events::{TaskEvent, TransferEvent};
-use crate::server::websocket::WebSocketManager;
+use crate::runtime::events::{TaskEvent, TransferEvent};
+use crate::runtime::dispatch::EventBus;
 use crate::transfer::task::{TransferStatus, TransferTask};
 use crate::transfer::temp_cleanup;
 use crate::transfer::types::{
@@ -44,8 +44,8 @@ pub struct TransferManager {
     app_config: Arc<RwLock<AppConfig>>,
     /// 🔥 持久化管理器引用（使用单锁结构避免死锁）
     persistence_manager: Arc<Mutex<Option<Arc<Mutex<PersistenceManager>>>>>,
-    /// 🔥 WebSocket 管理器
-    ws_manager: Arc<RwLock<Option<Arc<WebSocketManager>>>>,
+    /// 🔥 事件总线
+    ws_manager: Arc<RwLock<Option<Arc<EventBus>>>>,
     /// 🔥 多账号归属 UID
     ///
     /// per-uid manager 创建后由 setter 注入或在 `new` 时传入。
@@ -232,11 +232,11 @@ impl TransferManager {
         info!("转存管理器已设置持久化管理器");
     }
 
-    /// 🔥 设置 WebSocket 管理器
-    pub async fn set_ws_manager(&self, ws_manager: Arc<WebSocketManager>) {
+    /// 🔥 设置 事件总线
+    pub async fn set_ws_manager(&self, ws_manager: Arc<EventBus>) {
         let mut ws = self.ws_manager.write().await;
         *ws = Some(ws_manager);
-        info!("转存管理器已设置 WebSocket 管理器");
+        info!("转存管理器已设置 事件总线");
     }
 
     /// 🔥 发布转存事件
@@ -777,7 +777,7 @@ impl TransferManager {
         config: Arc<RwLock<TransferConfig>>,
         app_config: Arc<RwLock<AppConfig>>,
         persistence_manager: Option<Arc<Mutex<PersistenceManager>>>,
-        ws_manager: Option<Arc<WebSocketManager>>,
+        ws_manager: Option<Arc<EventBus>>,
         task_id: &str,
         share_link: ShareLink,
         cancellation_token: CancellationToken,
@@ -2038,7 +2038,7 @@ impl TransferManager {
         folder_download_manager: Arc<RwLock<Option<Arc<FolderDownloadManager>>>>,
         app_config: Arc<RwLock<AppConfig>>,
         persistence_manager: Option<Arc<Mutex<PersistenceManager>>>,
-        ws_manager: Option<Arc<WebSocketManager>>,
+        ws_manager: Option<Arc<EventBus>>,
         task_id: &str,
         transfer_result: TransferResult,
         file_list: Vec<SharedFileInfo>,
@@ -2559,7 +2559,7 @@ impl TransferManager {
         folder_download_manager: Arc<RwLock<Option<Arc<FolderDownloadManager>>>>,
         app_config: Arc<RwLock<AppConfig>>,
         persistence_manager: Option<Arc<Mutex<PersistenceManager>>>,
-        ws_manager: Option<Arc<WebSocketManager>>,
+        ws_manager: Option<Arc<EventBus>>,
         task_id: String,
         cancellation_token: CancellationToken,
     ) {

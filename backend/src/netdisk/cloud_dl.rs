@@ -154,7 +154,7 @@ pub struct CloudDlTaskInfo {
     /// 百度 API 原始响应不含此字段，因此 `#[serde(default)]` 让反序列化兼容；
     /// 序列化时如为 None（理论不发生）则省略。
     ///
-    /// 前端 `CloudDlView.vue` `<AccountBadge :owner-uid="row.owner_uid"/>` 需要
+    /// 前端 `离线任务页` `<AccountBadge :owner-uid="row.owner_uid"/>` 需要
     /// 此字段在多账号场景渲染归属账号 chip。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub owner_uid: Option<u64>,

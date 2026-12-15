@@ -4,7 +4,7 @@
 //! - 推送：[`notify`] 在 tokio 后台任务中异步发送，失败只记 `warn` 日志，绝不向调用方传播错误，
 //!   也不阻塞业务流程。
 //! - 事件来源：
-//!   - 转存 / 下载 / 文件夹下载 / 自动备份：在 `WebSocketManager::send_if_subscribed`
+//!   - 转存 / 下载 / 文件夹下载 / 自动备份：在 `EventBus::send_if_subscribed`
 //!     处统一旁路观察终态事件（[`observe_task_event`]），任务名称等上下文由
 //!     [`TaskEventInspector`]（`AppState` 注册）在发布事件的调用栈内同步抓取任务句柄、
 //!     再在后台补齐；发布后会立即把任务移出内存的路径（单文件下载完成）由发布方用
@@ -31,7 +31,7 @@ use parking_lot::{Mutex, RwLock};
 use serde::{Deserialize, Serialize};
 use tracing::{debug, warn};
 
-use crate::server::events::{BackupEvent, DownloadEvent, FolderEvent, TaskEvent, TransferEvent};
+use crate::runtime::events::{BackupEvent, DownloadEvent, FolderEvent, TaskEvent, TransferEvent};
 
 /// CirroPort 通知标题统一前缀
 pub const TITLE_PREFIX: &str = crate::PRODUCT_NAME;
@@ -587,7 +587,7 @@ fn classify_task_event(
     }
 }
 
-/// 旁路观察 WebSocket 任务事件（由 `WebSocketManager::send_if_subscribed` 调用）。
+/// 旁路观察 本地事件 任务事件（由 `EventBus::send_if_subscribed` 调用）。
 ///
 /// 同步部分只做廉价判断并抓取任务句柄（发布方随后可能把任务移出内存）；
 /// 读取任务详情与网络请求都在后台任务中完成。

@@ -1,14 +1,4 @@
-# CirroPort Web 服务配置示例（兼容原版配置）
-
-[server]
-# 服务器监听地址
-host = "0.0.0.0"
-
-# 服务器监听端口
-port = 18888
-
-# CORS 允许的源列表（"*" 表示允许所有源）
-cors_origins = ["*"]
+# CirroPort 传输引擎配置示例
 
 [download]
 # 默认下载目录
@@ -37,22 +27,6 @@ show_hidden = false
 # 是否跟随符号链接
 follow_symlinks = false
 
-# Web 访问认证配置
-# 用于保护部署在公网 VPS 上的管理界面
-[web_auth]
-# 是否启用 Web 访问认证
-# 设置为 false 可禁用所有认证（紧急恢复时使用）
-enabled = false
-
-# 认证模式:
-# - "none": 无认证（默认）
-# - "password": 仅密码认证
-# - "totp": 仅 TOTP 双因素认证
-# - "password_totp": 密码 + TOTP 双因素认证
-mode = "none"
-
-# 分享直下配置
-# 用于配置分享链接直接下载功能
 [share_direct_download]
 # 临时目录路径（网盘上的路径，用于存放转存的文件）
 # 下载完成后会自动清理

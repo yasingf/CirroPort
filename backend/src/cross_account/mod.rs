@@ -25,7 +25,7 @@
 
 use crate::auth::Uid;
 use crate::netdisk::{FileItem, NetdiskClient, ShareSetResponse};
-use crate::server::AppState;
+use crate::runtime::AppState;
 use crate::transfer::manager::{list_all_dir_entries, CreateTransferRequest};
 use crate::transfer::TransferStatus;
 use dashmap::DashMap;
@@ -325,7 +325,7 @@ async fn run_job(state: AppState, job: CrossAccountJob) {
 
     // 1. 源账号建临时分享
     registry.set_stage(&id, CrossAccountStage::Sharing);
-    let pwd = crate::server::handlers::share::generate_random_pwd();
+    let pwd = generate_random_pwd();
     let share = match create_temp_share(&state, source, &job.paths, &pwd).await {
         Ok(s) => s,
         Err(msg) => {
@@ -1108,4 +1108,12 @@ mod tests {
         assert!(req.backup_config_id.is_none());
         assert_eq!(req.owner_uid_override, Some(Uid::new(2)));
     }
+}
+
+// Preserve the four-character private-share code used by the upstream client.
+fn generate_random_pwd() -> String {
+    use rand::Rng;
+    const ALPHABET: &[u8] = b"abcdefghijklmnopqrstuvwxyz0123456789";
+    let mut rng = rand::thread_rng();
+    (0..4).map(|_| ALPHABET[rng.gen_range(0..ALPHABET.len())] as char).collect()
 }

@@ -1,4 +1,4 @@
-//! 分享同步 WebSocket 事件
+//! 分享同步 本地事件 事件
 //!
 //! 通过现有 `TaskEvent::ShareSync` 通道下发；前端 `Subscribe { subscriptions: ["share_sync"] }` 接收。
 

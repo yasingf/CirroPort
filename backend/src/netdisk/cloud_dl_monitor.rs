@@ -1,6 +1,6 @@
 //! 离线下载任务监听服务
 //!
-//! 本模块实现后端轮询和 WebSocket 推送功能，用于：
+//! 本模块实现后端轮询和 本地事件 推送功能，用于：
 //! - 实时监听离线下载任务状态变化
 //! - 智能预测任务完成时间，优化轮询间隔
 //! - 支持自动下载功能（任务完成后自动触发本地下载）
@@ -12,8 +12,8 @@
 
 use crate::netdisk::{AutoDownloadConfig, CloudDlTaskInfo, NetdiskClient};
 use crate::persistence::{CloudDlAutoDownloadConfig, HistoryDbManager};
-use crate::server::events::{CloudDlEvent as WsCloudDlEvent, TaskEvent};
-use crate::server::websocket::WebSocketManager;
+use crate::runtime::events::{CloudDlEvent as WsCloudDlEvent, TaskEvent};
+use crate::runtime::dispatch::EventBus;
 use anyhow::Result;
 use rand::Rng;
 use serde::Serialize;
@@ -32,7 +32,7 @@ use tracing::{debug, error, info, warn};
 
 /// 离线下载事件
 ///
-/// 用于 WebSocket 推送的事件类型
+/// 用于 本地事件 推送的事件类型
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "event_type", rename_all = "snake_case")]
 pub enum CloudDlEvent {
@@ -276,8 +276,8 @@ pub struct CloudDlMonitor {
     event_callbacks: Arc<RwLock<Vec<EventCallback>>>,
     /// 是否正在运行
     running: Arc<std::sync::atomic::AtomicBool>,
-    /// WebSocket 管理器（用于推送事件）
-    ws_manager: Arc<RwLock<Option<Arc<WebSocketManager>>>>,
+    /// 事件总线（用于推送事件）
+    ws_manager: Arc<RwLock<Option<Arc<EventBus>>>>,
     /// 数据库路径（用于持久化自动下载配置）
     db_path: Arc<RwLock<Option<PathBuf>>>,
     /// 下载管理器（用于自动下载）
@@ -481,10 +481,10 @@ impl CloudDlMonitor {
         }
     }
 
-    /// 设置 WebSocket 管理器
-    pub async fn set_ws_manager(&self, ws_manager: Arc<WebSocketManager>) {
+    /// 设置 事件总线
+    pub async fn set_ws_manager(&self, ws_manager: Arc<EventBus>) {
         *self.ws_manager.write().await = Some(ws_manager);
-        info!("离线下载监听服务已设置 WebSocket 管理器");
+        info!("离线下载监听服务已设置 事件总线");
     }
 
     /// 添加事件回调
@@ -493,7 +493,7 @@ impl CloudDlMonitor {
         callbacks.push(callback);
     }
 
-    /// 发布事件到所有回调和 WebSocket
+    /// 发布事件到所有回调和 本地事件
     async fn publish_event(&self, event: CloudDlEvent) {
         // 记录事件发布
         info!(
@@ -509,16 +509,16 @@ impl CloudDlMonitor {
         }
         drop(callbacks);
 
-        // 发布到 WebSocket
+        // 发布到 本地事件
         if let Some(ref ws_manager) = *self.ws_manager.read().await {
             let ws_event = self.convert_to_ws_event(&event);
             ws_manager.send_if_subscribed(ws_event, None);
         } else {
-            warn!("WebSocket 管理器未设置，无法推送事件");
+            warn!("事件总线未设置，无法推送事件");
         }
     }
 
-    /// 将 CloudDlEvent 转换为 WebSocket TaskEvent
+    /// 将 CloudDlEvent 转换为 本地事件 TaskEvent
     fn convert_to_ws_event(&self, event: &CloudDlEvent) -> TaskEvent {
         // 🔥 所有从本 monitor 推送的 WS 事件
         // stamp `owner_uid = Some(self.owner_uid.raw())`，让前端能正确识别事件归属。

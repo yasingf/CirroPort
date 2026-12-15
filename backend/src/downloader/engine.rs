@@ -4,8 +4,8 @@ use crate::common::{ProxyConfig, RefreshCoordinator, RefreshCoordinatorConfig};
 use crate::config::{DownloadConfig, VipType};
 use crate::downloader::{ChunkManager, DownloadTask, SpeedCalculator};
 use crate::netdisk::NetdiskClient;
-use crate::server::events::{DownloadEvent, ProgressThrottler, TaskEvent};
-use crate::server::websocket::WebSocketManager;
+use crate::runtime::events::{DownloadEvent, ProgressThrottler, TaskEvent};
+use crate::runtime::dispatch::EventBus;
 use anyhow::{Context, Result};
 use dashmap::DashMap;
 use futures::future::join_all;
@@ -3508,7 +3508,7 @@ impl DownloadEngine {
     /// * `total_size` - 文件总大小（用于探测恢复链接）
     /// * `cancellation_token` - 取消令牌（用于中断下载）
     /// * `chunk_thread_id` - 分片线程ID（用于日志）
-    /// * `ws_manager` - WebSocket 管理器（可选，用于发布进度事件）
+    /// * `ws_manager` - 事件总线（可选，用于发布进度事件）
     /// * `progress_throttler` - 进度节流器（可选，200ms 间隔）
     /// * `task_id` - 任务 ID（用于进度事件）
     /// * `folder_progress_tx` - 文件夹进度通知发送器（可选，仅文件夹子任务需要）
@@ -3528,7 +3528,7 @@ impl DownloadEngine {
         total_size: u64,
         cancellation_token: CancellationToken,
         chunk_thread_id: usize,
-        ws_manager: Option<Arc<WebSocketManager>>,
+        ws_manager: Option<Arc<EventBus>>,
         progress_throttler: Option<Arc<ProgressThrottler>>,
         task_id: String,
         folder_progress_tx: Option<mpsc::UnboundedSender<String>>,

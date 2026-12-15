@@ -16,8 +16,8 @@ use crate::autobackup::events::{
 use crate::encryption::SnapshotManager;
 use crate::netdisk::{NetdiskClient, UploadErrorKind};
 use crate::persistence::PersistenceManager;
-use crate::server::events::{ProgressThrottler, TaskEvent, UploadEvent};
-use crate::server::websocket::WebSocketManager;
+use crate::runtime::events::{ProgressThrottler, TaskEvent, UploadEvent};
+use crate::runtime::dispatch::EventBus;
 use crate::task_slot_pool::TaskSlotPool;
 use crate::uploader::{PcsServerHealthManager, UploadChunk, UploadChunkManager, UploadTask};
 use anyhow::Result;
@@ -195,9 +195,9 @@ pub struct UploadTaskScheduleInfo {
     /// 持久化管理器引用（可选）
     pub persistence_manager: Option<Arc<Mutex<PersistenceManager>>>,
 
-    // 🔥 WebSocket 管理器支持
-    /// WebSocket 管理器引用
-    pub ws_manager: Option<Arc<WebSocketManager>>,
+    // 🔥 事件总线支持
+    /// 事件总线引用
+    pub ws_manager: Option<Arc<EventBus>>,
 
     // 🔥 进度事件节流器（200ms 间隔，避免事件风暴）
     /// 任务级进度节流器，多个分片共享

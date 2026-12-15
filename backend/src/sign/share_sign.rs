@@ -21,7 +21,7 @@
 ///
 /// # 示例
 /// ```
-/// use cirroport_server::sign::share_sign::share_surl_info_sign;
+/// use cirroport_engine::sign::share_sign::share_surl_info_sign;
 /// let sign = share_surl_info_sign(123456);
 /// assert_eq!(sign.len(), 32);
 /// ```
