@@ -40,6 +40,28 @@ cargo run --locked -p cirroport -- --demo --preview-macos
 
 调试构建可用环境变量 `CIRROPORT_CAPTURE` 指向一个已有的空目录。加上 `--demo` 启动后，客户端自动切换页面，生成十五张界面快照并退出。第七张为 980 × 610 的本地文件视图。该功能只在调试构建的示例模式中启用。快照不含系统桌面合成层。更新首页截图时仅使用示例数据，并核对画面。
 
+## 打包与验收
+
+**Windows x64** 使用 PowerShell 7 和 WiX Toolset 3.14.1。给 `-WixBin` 指定包含 `candle.exe`、`light.exe` 和 `WixUIExtension.dll` 的目录。在仓库根目录执行下列命令。
+
+```powershell
+pwsh -File scripts/package-windows.ps1 -WixBin .\target\package-tools\wix
+cargo test --locked -p cirroport --features portable
+```
+
+脚本分别构建带 `portable` 特性的便携版和普通安装版，检查架构、版本和版本标记，再输出到 `target/dist`。仅重新打包本轮编译的程序时可加 `-SkipBuild`。便携 ZIP 使用文件白名单，不打包用户的 `Data`。MSI 默认安装到 `%LOCALAPPDATA%\Programs\CirroPort`，沿用已有普通版资料。检查安装包解出的 EXE 与构建产物哈希是否相同，再用隔离的测试目录分别启动两个版本，确认只有便携版在程序旁创建 `Data/desktop.lock`。便携版的偏好、账号文件和 `downloads/baidu` 断点均在该目录内。移动程序不会重写已保存的下载路径。
+
+**macOS** 在 Mac 上执行 `sh scripts/bundle-macos.sh` 可构建本机架构。在装有 ARM64 Rust 目标的 Mac 上运行以下命令可明确指定 Apple 芯片版本。
+
+```sh
+sh scripts/bundle-macos.sh aarch64-apple-darwin
+app=target/aarch64-apple-darwin/release/CirroPort.app
+lipo -archs "$app/Contents/MacOS/cirroport"
+codesign --verify --strict --verbose=2 "$app"
+```
+
+脚本在 Cargo 输出目录的 `dist` 子目录生成 ZIP，保留可执行权限。测试包使用本地临时签名，没有 Developer ID 发行签名或 Apple 公证。0.2.8-dev 首个 ARM64 包在 Windows 上交叉编译，核对了 Mach-O 架构、系统库依赖、签名中的代码页和资源哈希。仍需在 Mac 上验证系统签名检查、首次启动、窗口材质、菜单栏、钥匙串和 PDF 翻页。
+
 ## 平台行为
 
 | 平台 | 当前实现与验证要点 |
@@ -48,7 +70,7 @@ cargo run --locked -p cirroport -- --demo --preview-macos
 | macOS | 运行时查找 NSGlassEffectView，在旧版或开启降低透明度时回退到 NSVisualEffectView。使用 NSStatusItem 显示速率。执行 `sh scripts/bundle-macos.sh` 生成带本地临时签名的应用，未经公证 |
 | Linux | 使用 Slint 背景和系统目录选择器。未实现托盘，关闭窗口直接退出 |
 
-启动时的主题跟随系统。选择主题、外观或材质后点击「保存设置」持久化。Windows 配置位于 `%APPDATA%\CirroPort\preferences.json`，macOS 使用 `~/Library/Application Support/CirroPort/`，Linux 使用 `$XDG_CONFIG_HOME/CirroPort/` 或 `~/.config/CirroPort/`。偏好文件不含登录凭据。示例模式使用独立数据和临时偏好。
+启动时的主题跟随系统。选择主题、外观或材质后点击「保存设置」持久化。Windows 安装版配置位于 `%APPDATA%\CirroPort\preferences.json`，macOS 使用 `~/Library/Application Support/CirroPort/`，Linux 使用 `$XDG_CONFIG_HOME/CirroPort/` 或 `~/.config/CirroPort/`。偏好文件不含登录凭据。示例模式使用独立数据和临时偏好。
 
 ### Windows 窗口验证
 
@@ -64,7 +86,7 @@ cargo run --locked -p cirroport -- --demo --preview-macos
 
 Slint 在主线程维护窗口。Tokio 负责网络访问，文件系统读取和密码计算使用阻塞任务线程。每个已连接账号对应独立的 `Arc<dyn Drive>`。切换账号或目录时先取消旧任务、清空可见行，再发起新请求。已经排队的旧响应会由请求标识拦截。翻页失败时保留原有行和游标。更改排序会作废旧游标，分栏预览使用独立请求。搜索和标签只过滤已载入的项目，避免后台自动读完整个网盘。
 
-正常启动会锁定本机资料目录，防止多个实例同时写入断点。扫码和 Cookie 登录共用「在此设备上保持登录」开关，只有勾选的账号会连同活动账号标识写入系统凭据存储。Windows 的凭证文件为 `%LOCALAPPDATA%\CirroPort\accounts.dpapi`，只使用当前用户的 DPAPI。Mac 通过 Security.framework 访问钥匙串，Linux 使用 `/usr/bin/secret-tool` 访问 Secret Service，安装后需要可用的桌面密钥环。系统凭据存储失败时给出提示，不回退到明文。关闭登录页或切换登录方式会终止对应轮询并清空输入。访问密码和可选 TOTP 用于锁定当前会话，重启后需要重新设置。
+正常启动会锁定本机资料目录，防止多个实例同时写入断点。扫码和 Cookie 登录共用「在此设备上保持登录」开关，只有勾选的账号会连同活动账号标识写入系统凭据存储。Windows 安装版的凭证文件为 `%LOCALAPPDATA%\CirroPort\accounts.dpapi`，只使用当前用户的 DPAPI。Mac 通过 Security.framework 访问钥匙串，Linux 使用 `/usr/bin/secret-tool` 访问 Secret Service，安装后需要可用的桌面密钥环。系统凭据存储失败时给出提示，不回退到明文。关闭登录页或切换登录方式会终止对应轮询并清空输入。访问密码和可选 TOTP 用于锁定当前会话，重启后需要重新设置。
 
 新增网盘时单独实现 `Drive`。目录标识和翻页游标由各自适配器解释。凭证、带签名的链接和原始网络异常不能进入列表模型或可见错误信息。所有多账号功能必须遵循 [LICENSE](../LICENSE) 中的隔离要求。
 

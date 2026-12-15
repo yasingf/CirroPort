@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Name="CirroPort" Id="*" Version="$(var.Version)" Language="2052" Codepage="936"
+           Manufacturer="CirroPort" UpgradeCode="31F8CC2F-D4BA-4768-9D34-6BF3058DF110">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser"
+             InstallPrivileges="limited" Platform="x64" SummaryCodepage="936" />
+    <MajorUpgrade DowngradeErrorMessage="已安装更新版本的 CirroPort。" />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+    <Icon Id="AppIcon.ico" SourceFile="desktop\assets\cirroport.ico" />
+    <Property Id="ARPPRODUCTICON" Value="AppIcon.ico" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/yasingf/CirroPort" />
+    <Property Id="INSTALLFOLDER" Secure="yes">
+      <RegistrySearch Id="ExistingFolder" Type="raw" Win64="yes" Root="HKCU" Key="Software\CirroPort\Installer" Name="Location"/>
+    </Property>
+    <Property Id="WIXUI_INSTALLDIR" Value="INSTALLFOLDER" />
+    <WixVariable Id="WixUILicenseRtf" Value="$(var.Stage)\license.rtf" />
+    <UIRef Id="WixUI_InstallDir" />
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="LocalAppDataFolder">
+        <Directory Id="Programs" Name="Programs">
+          <Directory Id="INSTALLFOLDER" Name="CirroPort">
+            <Component Id="Client" Guid="71AA81EC-8B03-4444-AB3D-015278BF45BD" Win64="yes">
+              <RegistryValue Root="HKCU" Key="Software\CirroPort\Installer" Name="Location"
+                             Type="string" Value="[INSTALLFOLDER]" KeyPath="yes" />
+              <File Id="Executable" Source="$(var.Stage)\installed\CirroPort.exe" />
+              <File Id="AppLicense" Source="LICENSE" />
+              <File Id="AppNotice" Source="NOTICE" />
+              <File Id="SlintLicense" Source="desktop\assets\LicenseRef-Slint-Royalty-free-2.0.md" />
+              <File Id="Readme" Source="$(var.Stage)\installed\使用说明.txt" />
+              <Shortcut Id="Launch" Directory="ProgramMenuFolder" Name="CirroPort" Target="[#Executable]"
+                        WorkingDirectory="INSTALLFOLDER" Icon="AppIcon.ico" IconIndex="0" />
+              <RemoveFolder Id="RemoveProgramFolder" On="uninstall" />
+              <RemoveFolder Id="RemoveEmptyPrograms" Directory="Programs" On="uninstall" />
+            </Component>
+          </Directory>
+        </Directory>
+      </Directory>
+      <Directory Id="ProgramMenuFolder" />
+    </Directory>
+    <Feature Id="Application" Title="CirroPort" Level="1" Absent="disallow">
+      <ComponentRef Id="Client" />
+    </Feature>
+  </Product>
+</Wix>

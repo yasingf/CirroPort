@@ -7,7 +7,26 @@ use std::{
 };
 use zeroize::Zeroizing;
 
+// Only the Windows portable build uses this location. Resolve it from the
+// executable once, never from the current directory or a caller's arguments.
+pub const PORTABLE: bool = cfg!(all(windows, feature = "portable"));
+
+pub fn portable_dir() -> Option<&'static Path> {
+    static DIR: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+    DIR.get_or_init(|| {
+        if !PORTABLE {
+            return None;
+        }
+        let exe = std::env::current_exe().ok()?;
+        Some(exe.parent()?.join("Data"))
+    })
+    .as_deref()
+}
+
 pub fn root() -> PathBuf {
+    if let Some(data) = portable_dir() {
+        return data.to_path_buf();
+    }
     let base = if cfg!(windows) {
         std::env::var_os("LOCALAPPDATA")
             .map(PathBuf::from)
@@ -163,23 +182,25 @@ mod platform {
 #[cfg(target_os = "macos")]
 mod platform {
     use super::*;
+    use std::ffi::c_void;
     unsafe extern "C" {
         fn cp_keychain_read(
-            callback: extern "C" fn(*mut Vec<u8>, *const u8, usize),
-            dst: *mut Vec<u8>,
+            callback: extern "C" fn(*mut c_void, *const u8, usize),
+            dst: *mut c_void,
         ) -> bool;
         fn cp_keychain_write(bytes: *const u8, len: usize) -> bool;
     }
-    extern "C" fn copy(dst: *mut Vec<u8>, data: *const u8, len: usize) {
-        if !data.is_null() && len != 0 {
+    extern "C" fn copy(dst: *mut c_void, data: *const u8, len: usize) {
+        if !dst.is_null() && !data.is_null() && len != 0 {
+            // The C bridge only forwards the opaque pointer synchronously.
             unsafe {
-                (*dst).extend_from_slice(std::slice::from_raw_parts(data, len));
+                (*dst.cast::<Vec<u8>>()).extend_from_slice(std::slice::from_raw_parts(data, len));
             }
         }
     }
     pub(super) fn read(_: &Path) -> io::Result<Option<Zeroizing<Vec<u8>>>> {
         let mut dst = Zeroizing::new(Vec::new());
-        if !unsafe { cp_keychain_read(copy, &mut *dst) } {
+        if !unsafe { cp_keychain_read(copy, std::ptr::from_mut(&mut *dst).cast()) } {
             return Err(io::Error::other("无法访问钥匙串"));
         }
         Ok((!dst.is_empty()).then_some(dst))
@@ -249,6 +270,17 @@ mod platform {
 mod tests {
     use super::*;
     use cirroport_baidu::UserAuth;
+
+    #[test]
+    fn portable_mode_is_executable_relative_and_opt_in() {
+        let expected = std::env::current_exe().unwrap().with_file_name("Data");
+        if cfg!(feature = "portable") {
+            assert_eq!(root(), expected);
+        } else {
+            assert!(portable_dir().is_none());
+            assert_ne!(root(), expected);
+        }
+    }
 
     #[test]
     fn encrypted_multi_account_reopen_tamper_and_logout() {

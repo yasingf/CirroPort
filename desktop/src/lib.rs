@@ -37,7 +37,17 @@ pub fn run(drive: Option<Arc<dyn Drive>>) -> Result<(), Box<dyn std::error::Erro
     let ui = window.global::<Ui>();
     let t = window.global::<CirroTheme>();
     t.set_mac(cfg!(target_os = "macos") || args.iter().any(|s| s == "--preview-macos"));
-    ui.set_version(env!("CARGO_PKG_VERSION").into());
+    if vault::PORTABLE && vault::portable_dir().is_none() {
+        return Err("无法定位便携版的程序目录".into());
+    }
+    ui.set_version(
+        if vault::PORTABLE {
+            concat!(env!("CARGO_PKG_VERSION"), " · 便携版")
+        } else {
+            env!("CARGO_PKG_VERSION")
+        }
+        .into(),
+    );
     if t.get_mac() {
         ui.set_shortcut(
             if cfg!(target_os = "macos") {
@@ -56,9 +66,11 @@ pub fn run(drive: Option<Arc<dyn Drive>>) -> Result<(), Box<dyn std::error::Erro
         if drive.is_none() && !controller.open_profile() {
             rfd::MessageDialog::new()
                 .set_title("CirroPort")
-                .set_description(
-                    "无法打开本机资料。请关闭其他正在运行的 CirroPort 窗口，或检查目录权限。",
-                )
+                .set_description(if vault::PORTABLE {
+                    "无法打开便携版的 Data 目录。请解压到可写文件夹，并关闭同一目录中的其他实例。"
+                } else {
+                    "无法打开本机资料。请关闭其他正在运行的 CirroPort 窗口，或检查目录权限。"
+                })
                 .show();
             return Ok(());
         }

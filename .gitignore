@@ -13,6 +13,10 @@
 /downloads/
 *.tmp
 
+# 便携版在程序旁生成的本地资料
+/Data/
+/desktop/Data/
+
 # 配置与运行时数据
 /backend/config/
 /backend/wal/

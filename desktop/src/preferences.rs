@@ -39,6 +39,9 @@ impl Default for Preferences {
     }
 }
 fn file() -> PathBuf {
+    if let Some(data) = vault::portable_dir() {
+        return data.join("preferences.json");
+    }
     let dir = if cfg!(target_os = "macos") {
         drives::home().join("Library/Application Support")
     } else if cfg!(windows) {
@@ -135,6 +138,16 @@ fn write(prefs: &Preferences) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(windows)]
+    #[test]
+    fn portable_preferences_follow_profile() {
+        let expected = std::env::current_exe()
+            .unwrap()
+            .with_file_name("Data")
+            .join("preferences.json");
+        assert_eq!(file() == expected, cfg!(feature = "portable"));
+    }
+
     #[test]
     fn legacy_playback_preference_is_ignored_on_upgrade() {
         let prefs: Preferences = serde_json::from_str(
