@@ -56,7 +56,8 @@ fn headless_window_routes_navigation_and_clears_the_list_on_sign_out() {
         slint::TimerMode::Repeated,
         std::time::Duration::from_millis(5),
         move || {
-            if !shell.unwrap().get_busy() {
+            let window = shell.unwrap();
+            if !window.get_busy() && !window.global::<Ui>().get_preview_busy() {
                 slint::quit_event_loop().unwrap();
             }
         },
@@ -103,12 +104,69 @@ fn headless_window_routes_navigation_and_clears_the_list_on_sign_out() {
     ui.invoke_command("clear".into());
     assert_eq!(ui.get_count(), 0);
 
+    assert!(ui.get_current().name.is_empty());
+    ui.invoke_sort(1);
+    slint::run_event_loop_until_quit().unwrap();
+    assert_eq!(ui.get_sort_column(), 1);
+    assert!(ui.get_descending());
+    assert_eq!(
+        window.get_files().row_data(0).unwrap().name,
+        "ShareSync_Subscriptions"
+    );
+    ui.invoke_sort(1);
+    slint::run_event_loop_until_quit().unwrap();
+    assert!(!ui.get_descending());
+    assert_eq!(window.get_files().row_data(0).unwrap().name, first);
+    ui.set_view(2);
+    ui.invoke_view_changed();
+    ui.invoke_select(0, false, false, false);
+    slint::run_event_loop_until_quit().unwrap();
+    assert_eq!(
+        ui.get_preview_rows().row_data(0).unwrap().name,
+        "README.txt"
+    );
+    ui.invoke_preview_open(0);
+    assert_eq!(ui.get_current().name, "README.txt");
+    assert!(ui.get_has_parent());
+    assert_eq!(ui.get_preview_rows().row_count(), 0);
+    ui.invoke_command("up".into());
+    slint::run_event_loop_until_quit().unwrap();
+    ui.set_view(0);
+    ui.invoke_view_changed();
     for idx in [1, 2, 3] {
         ui.invoke_navigate(idx);
         slint::run_event_loop_until_quit().unwrap();
         assert_ne!(window.get_files().row_data(0).unwrap().name, first);
         assert_eq!(ui.get_count(), 0);
     }
+    // Local files never open a download. Neither cancel nor a one-off
+    // destination/strategy may mutate the user's saved preferences.
+    ui.invoke_select(0, false, false, false);
+    ui.invoke_command("download".into());
+    assert_eq!(ui.get_modal(), 0);
+    ui.invoke_navigate(0);
+    slint::run_event_loop_until_quit().unwrap();
+    let jobs = ui.get_jobs().row_count();
+    let default_path = ui.get_path();
+    ui.invoke_select(0, false, false, false);
+    ui.invoke_command("download".into());
+    assert_eq!(ui.get_modal(), 5);
+    assert_eq!(ui.get_destination(), default_path);
+    ui.set_destination("different".into());
+    ui.set_download_conflict(1);
+    ui.invoke_command("escape".into());
+    assert_eq!(ui.get_modal(), 0);
+    assert_eq!(ui.get_path(), default_path);
+    assert_eq!(ui.get_jobs().row_count(), jobs);
+    ui.invoke_select(2, true, false, false);
+    ui.invoke_command("download".into());
+    assert_eq!(ui.get_modal(), 5);
+    assert_eq!(ui.get_destination(), default_path);
+    assert_eq!(ui.get_download_conflict(), ui.get_conflict());
+    assert_eq!(ui.get_jobs().row_count(), jobs);
+    ui.invoke_command("confirm".into());
+    assert_eq!(ui.get_page(), 4);
+    assert_eq!(ui.get_jobs().row_count(), jobs + 2);
     ui.invoke_navigate(4);
     assert_eq!(window.get_files().row_count(), 0);
     let download = ui.get_jobs().row_data(0).unwrap().name;

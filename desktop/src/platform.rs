@@ -48,6 +48,8 @@ pub fn configure(w: &Shell) {
     let weak = w.as_weak();
     slint::Timer::single_shot(std::time::Duration::from_millis(80), move || {
         if let Some(w) = weak.upgrade() {
+            #[cfg(windows)]
+            windows::frame(&w);
             backdrop(&w);
             #[cfg(windows)]
             windows::tray(&w);
@@ -113,6 +115,9 @@ pub fn capture(w: &Shell, dir: String) {
         (3, 0),
         (0, 1),
         (0, 2),
+        (7, 1),
+        (7, 1),
+        (0, 0),
         (-1, 0),
     ]
     .into_iter()
@@ -127,6 +132,10 @@ pub fn capture(w: &Shell, dir: String) {
                 let ui = w.global::<Ui>();
                 if !ui.get_demo() {
                     return;
+                }
+                #[cfg(windows)]
+                if idx == 4 || idx == 5 {
+                    w.window().set_maximized(idx == 4);
                 }
                 if idx == 6 {
                     w.window().set_size(slint::LogicalSize::new(980., 610.));
@@ -148,6 +157,26 @@ pub fn capture(w: &Shell, dir: String) {
                         ui.set_view(0);
                     }
                 }
+                if idx == 10 {
+                    ui.set_quota_failed(true);
+                    ui.set_quota("获取失败".into());
+                    ui.set_capacity(0.);
+                }
+                if idx == 8 || idx == 11 {
+                    let temp = w.as_weak();
+                    slint::Timer::single_shot(std::time::Duration::from_millis(220), move || {
+                        let Some(w) = temp.upgrade() else { return };
+                        let ui = w.global::<Ui>();
+                        if !ui.get_demo() {
+                            return;
+                        }
+                        if idx == 8 {
+                            ui.invoke_select(0, false, false, false);
+                        } else {
+                            ui.invoke_command("download".into());
+                        }
+                    });
+                }
                 if idx == 2 {
                     w.global::<CirroTheme>().set_appearance(1);
                     w.global::<CirroTheme>().set_palette_index(2);
@@ -165,6 +194,10 @@ pub fn capture(w: &Shell, dir: String) {
                     {
                         return;
                     }
+                    #[cfg(windows)]
+                    if matches!(idx, 0 | 4 | 5 | 6 | 7) {
+                        windows::verify_frame(&w);
+                    }
                     if let Ok(buf) = w.window().take_snapshot() {
                         let _ = image::save_buffer(
                             dest.join(format!("view{idx}.png")),
@@ -174,7 +207,7 @@ pub fn capture(w: &Shell, dir: String) {
                             image::ColorType::Rgba8,
                         );
                     }
-                    if idx == 9 {
+                    if idx == 12 {
                         let _ = slint::quit_event_loop();
                     }
                 });

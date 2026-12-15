@@ -82,7 +82,11 @@ export component Sidebar inherits Rectangle {
         x: 17px; y: root.height - 84px; height: 80px; width: root.width - 34px;
         Line { y: 0; }
         Note { x: 0px; y: 12px; height: 20px; text: "云端容量"; }
-        Note { y: 12px; height: 20px; width: parent.width; horizontal-alignment: right; color: T.ink; text: Ui.quota; }
+        Note { x: 56px; y: 12px; height: 20px; width: parent.width - 56px;
+            horizontal-alignment: right; color: Ui.quota-failed ? T.accent : Ui.quota-loading ? T.secondary : T.ink;
+            text: Ui.quota-failed ? "点击重试" : Ui.quota;
+        }
+        if Ui.quota-failed: TouchArea { x: parent.width - 64px; y: 9px; width: 64px; height: 26px; mouse-cursor: pointer; clicked => { Ui.command("refresh-quota"); } }
         Meter { y: 34px; amount: Ui.capacity; }
         Rectangle { x: 0; y: 57px; width: 7px; height: 7px; border-radius: 999px; background: T.primary; }
         Note { x: 14px; y: 50px; height: 21px; text: Ui.demo ? "示例 · " + ["直连","跟随系统","SOCKS5"][Ui.network] : "系统网络"; }
@@ -146,7 +150,7 @@ export component ToolBar inherits Rectangle {
     search := Search { visible: T.mac && Ui.page < 6 && (Ui.page != 3 || root.width > 910px); width: clamp(root.width - tools.width - root.left - 206px,108px,224px); x: tools.x - self.width - 8px; }
     tools := HorizontalLayout {
         x: root.width - self.width - 18px; width: self.preferred-width; height: 32px; spacing: 6px;
-        if Ui.file-page && (Ui.page != 3 || root.width > 870px): Segments { width: 101px; icons: true; options: ["列表","网格","分栏"]; current: Ui.view; pick(i) => { Ui.view = i; } }
+        if Ui.file-page && (Ui.page != 3 || root.width > 870px): Segments { width: 101px; icons: true; options: ["列表","网格","分栏"]; current: Ui.view; pick(i) => { Ui.view = i; Ui.view-changed(); } }
         if Ui.file-page: Pill { label: Ui.page == 3 ? "上传到网盘" : "上传"; primary: true; action: "upload"; }
         if Ui.file-page && (!T.mac || Ui.page == 3): Pill { label: Ui.page == 3 ? "新建文件夹" : "新建"; action: "new"; }
         if Ui.page == 3: Pill { label: T.mac ? "在访达中显示" : "打开所在目录"; action: "reveal"; }

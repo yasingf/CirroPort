@@ -1898,6 +1898,27 @@ impl DownloadManager {
         self.requeue_tx.clone()
     }
 
+    /// Non-persistent desktop sessions do not install the persistence monitors.
+    /// Wake queued tasks on slot release, or when a retry cooldown has elapsed.
+    pub async fn start_session_queue(self: &Arc<Self>) {
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        self.chunk_scheduler.set_waiting_queue_trigger(tx).await;
+        let manager = Arc::downgrade(self);
+        tokio::spawn(async move {
+            loop {
+                tokio::select! {
+                    event = rx.recv() => if event.is_none() { break; },
+                    _ = tokio::time::sleep(std::time::Duration::from_secs(2)) => {}
+                }
+                let Some(manager) = manager.upgrade() else { break };
+                if !manager.waiting_queue.read().await.is_empty() {
+                    manager.try_start_waiting_tasks().await;
+                }
+            }
+        });
+        self.clone().start_auto_requeue_consumer().await;
+    }
+
     /// 🔥 启动 auto_requeue 消费任务
     ///
     /// 由 AppState 在管理器初始化完成后调用（因为 Arc<Self> 外部才能持有）。
@@ -1910,10 +1931,12 @@ impl DownloadManager {
                 return;
             }
         };
-        let manager = self.clone();
+        // The sender lives in the manager. A strong reference here keeps a signed-out session alive.
+        let manager = Arc::downgrade(&self);
         tokio::spawn(async move {
             info!("auto_requeue 消费任务已启动");
             while let Some(req) = rx.recv().await {
+                let Some(manager) = manager.upgrade() else { break };
                 let AutoRequeueRequest { task_id, reason } = req;
                 if let Err(e) = manager.auto_requeue_task(&task_id, reason).await {
                     error!("auto_requeue_task 执行失败: task_id={}, err={}", task_id, e);
@@ -8896,6 +8919,33 @@ mod tests {
             .unwrap();
         assert!(manager.abandon_start_if_deleted(&gid, &live).await);
         assert_eq!(manager.task_slot_pool.available_slots().await, free_before);
+    }
+
+    #[tokio::test]
+    async fn test_desktop_session_uses_picked_folder_and_leaves_existing_files_alone() {
+        use crate::downloader::DownloadConflictStrategy::{AutoRename, Skip};
+        let base = TempDir::new().unwrap();
+        let picked = TempDir::new().unwrap();
+        let manager = Arc::new(DownloadManager::new(create_mock_user_auth(), base.path().into()).await.unwrap());
+        manager.start_session_queue().await;
+        let path = picked.path().join("sample.txt");
+        tokio::fs::write(&path, b"original").await.unwrap();
+        let create = |strategy| manager.create_task_with_dir(
+            42, "/sample.txt".into(), "sample.txt".into(), 1024, picked.path(), Some(strategy),
+        );
+        assert_eq!(create(Skip).await.unwrap(), "skipped");
+        assert!(manager.get_all_tasks().await.is_empty());
+        let id = create(AutoRename).await.unwrap();
+        let task = manager.get_task(&id).await.unwrap();
+        assert_ne!(task.local_path, path);
+        assert_eq!(task.local_path.parent(), Some(picked.path()));
+        assert_eq!(manager.download_dir().await, base.path());
+        assert!(manager.batch_pause(std::slice::from_ref(&id)).await[0].1);
+        assert_eq!(manager.get_task(&id).await.unwrap().status, TaskStatus::Paused);
+        assert_eq!(tokio::fs::read(&path).await.unwrap(), b"original");
+        let weak = Arc::downgrade(&manager);
+        drop(manager);
+        assert!(weak.upgrade().is_none());
     }
 
     #[tokio::test]

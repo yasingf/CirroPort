@@ -4,6 +4,20 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum SortColumn {
+    #[default]
+    Name,
+    Size,
+    Modified,
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct SortOrder {
+    pub column: SortColumn,
+    pub descending: bool,
+}
+
 /// An identifier belongs to one provider. It may be a path, an opaque ID or a token.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Directory {
@@ -11,6 +25,8 @@ pub struct Directory {
     pub folder: Option<String>,
     /// None requests the first page. The UI never calculates page numbers.
     pub cursor: Option<String>,
+    /// None keeps the provider’s initial ordering until a header is clicked.
+    pub sort: Option<SortOrder>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -85,11 +101,21 @@ pub struct Browser {
     folder: Option<String>,
     entries: Vec<Entry>,
     next: Option<String>,
+    sort: Option<SortOrder>,
     pending: Option<Arc<()>>,
     error: Option<ListError>,
 }
 
 impl Browser {
+    /// A separate cursor for browsing a child without changing the current listing.
+    pub fn fork(&self) -> Self {
+        Self {
+            drive: self.drive.clone(),
+            sort: self.sort,
+            ..Self::default()
+        }
+    }
+
     pub fn provider_name(&self) -> Option<&'static str> {
         self.drive.as_ref().map(|drive| drive.provider_name())
     }
@@ -125,6 +151,12 @@ impl Browser {
         self.request()
     }
 
+    /// A cursor is only valid within one ordering of one directory.
+    pub fn reorder(&mut self, sort: SortOrder) -> Option<Request> {
+        self.sort = Some(sort);
+        self.open(self.folder.clone())
+    }
+
     pub fn more(&mut self) -> Option<Request> {
         if self.has_more() {
             self.request()
@@ -144,6 +176,7 @@ impl Browser {
             directory: Directory {
                 folder: self.folder.clone(),
                 cursor: self.next.clone(),
+                sort: self.sort,
             },
         })
     }
@@ -160,8 +193,17 @@ impl Browser {
         self.pending = None;
         match response.result {
             Ok(page) => {
-                self.entries.extend(page.entries);
-                self.next = page.next;
+                // Never auto-fetch forever when a provider returns the same page or cursor.
+                let advanced = !page.entries.is_empty()
+                    && (self.entries.is_empty() || !self.entries.ends_with(&page.entries));
+                if advanced {
+                    self.entries.extend(page.entries);
+                }
+                self.next = if advanced && page.next != self.next {
+                    page.next
+                } else {
+                    None
+                };
             }
             Err(error) => self.error = Some(error),
         }

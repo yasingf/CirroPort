@@ -68,7 +68,34 @@ component MenuItem inherits Rectangle {
 export component Overlay inherits Rectangle {
     background: Ui.modal != 0 || Ui.overlay == 5 ? #0c1b293f : transparent;
     TouchArea { clicked => { Ui.command("escape"); } }
-    if Ui.modal > 0: Card {
+    if Ui.modal == 5: Card {
+        width: 468px; height: 268px; background: T.float-bg; border-radius: T.panel-radius;
+        drop-shadow-color: #0b1b3030; drop-shadow-offset-y: 8px; drop-shadow-blur: 24px;
+        TouchArea { }
+        Icon { x: 24px; y: 23px; width: 21px; height: 21px; ink: T.accent; source: @image-url("../assets/icons/download.svg"); }
+        Label { x: 53px; y: 19px; height: 28px; text: "下载到本机"; font-weight: 700; font-size: 16px; }
+        Note { x: 24px; y: 53px; height: 21px; width: parent.width - 48px; text: Ui.count == 1 ? Ui.current.name : Ui.summary; }
+        Card {
+            x: 24px; y: 86px; width: parent.width - 48px; height: 110px;
+            Label { x: 16px; y: 0; height: 54px; text: "保存目录"; font-weight: 550; }
+            Text { x: 86px; y: 6px; height: 42px; width: parent.width - 184px;
+                text: Ui.destination; color: T.ink; font-size: 12px; wrap: char-wrap;
+                vertical-alignment: center; overflow: elide;
+            }
+            Pill { x: parent.width - self.width - 14px; y: (54px - self.height)/2; label: "更改"; action: "pick-destination"; }
+            Line { x: 14px; y: 54px; width: parent.width - 28px; }
+            Label { x: 16px; y: 55px; height: 54px; text: "同名文件"; font-weight: 550; }
+            Segments { x: parent.width - self.width - 14px; y: 55px + (54px - self.height)/2; width: 278px;
+                options: ["自动重命名","跳过","覆盖"]; current: Ui.download-conflict; pick(i) => { Ui.download-conflict = i; } }
+        }
+        if Ui.demo || Ui.download-conflict == 2: Note { x: 24px; y: 212px; height: 32px; width: 206px;
+            color: Ui.demo ? T.secondary : T.danger; text: Ui.demo ? "示例模式不会写入文件" : "将覆盖本机同名文件"; }
+        HorizontalLayout { alignment: end; height: 32px; y: 212px; x: 220px; width: parent.width - 244px; spacing: 8px;
+            Pill { label: "取消"; action: "escape"; }
+            Pill { label: "开始下载"; primary: true; action: "confirm"; }
+        }
+    }
+    if Ui.modal > 0 && Ui.modal != 5: Card {
         width: 420px; height: Ui.modal == 4 ? 145px : 202px; background: T.float-bg;
         VerticalLayout {
             padding: 24px; spacing: 16px;
@@ -108,7 +135,7 @@ export component Overlay inherits Rectangle {
                 padding: 10px; spacing: 13px;
                 Label { text: "CirroPort   后台传输"; font-weight: 700; }
                 Label { text: "↓ " + Ui.speed; font-size: 19px; color: T.accent; font-weight: 600; }
-                Note { text: Ui.demo ? "4K_Master_Demo_2026.mkv · 74%" : "暂无后台传输"; }
+                Note { text: Ui.demo ? "4K_Master_Demo_2026.mkv · 74%" : Ui.transfer-note; }
                 HorizontalLayout { spacing: 8px; alignment: end;
                     Pill { label: "查看下载"; clicked => { Ui.navigate(4); } }
                     Pill { label: "收起"; action: "escape"; }

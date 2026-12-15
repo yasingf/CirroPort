@@ -37,10 +37,10 @@ export component Transfers inherits Rectangle {
             value: root.uploads ? (Ui.demo && !Ui.paused ? "18.4 MB/s" : "0 B/s") : Ui.speed;
             footer: root.uploads ? "上传队列" : Ui.demo ? "32 并发分片" : "下载队列"; }
         Stat { label: root.uploads ? "秒传校验命中" : "并发任务";
-            value: root.uploads ? (Ui.demo ? "64%" : "—") : (Ui.demo ? "2" : "0") + " / " + Ui.steps[0]; footer: Ui.username; }
-        Stat { label: root.uploads ? "冲突策略" : "今日完成";
-            value: root.uploads ? ["自动重命名","跳过","覆盖"][Ui.conflict] : Ui.demo ? "18.9 GB" : "0 B";
-            footer: root.uploads ? "同名文件" : Ui.demo ? "14 个文件" : "0 个文件"; }
+            value: root.uploads ? (Ui.demo ? "64%" : "—") : (Ui.demo ? "2" : "" + Ui.running-downloads) + " / " + Ui.steps[0]; footer: Ui.username; }
+        Stat { label: root.uploads ? "冲突策略" : Ui.demo ? "今日完成" : "已完成";
+            value: root.uploads ? ["自动重命名","跳过","覆盖"][Ui.conflict] : Ui.demo ? "18.9 GB" : Ui.completed-size;
+            footer: root.uploads ? "同名文件" : Ui.demo ? "14 个文件" : Ui.completed-count + " 个文件"; }
     }
     if links: Card {
         x: 18px; width: parent.width - 36px; y: 55px; height: 58px;
@@ -61,11 +61,11 @@ export component Transfers inherits Rectangle {
             Label { x: 57px; width: parent.width - 172px; y: 14px; height: 22px; text: item.name; font-weight: 650; }
             Note { x: 57px; width: parent.width - 175px; y: 38px; height: 19px; text: item.caption + "  ·  " + item.detail; }
             if item.state != "share": Meter { x: 57px; y: 64px; width: parent.width - 180px; amount: item.amount; }
-            Pill { x: parent.width - 104px; width: 84px; label: item.action; enabled: item.state != "done"; active: item.state == "paused";
+            Pill { x: parent.width - 104px; width: 84px; label: item.action; enabled: item.state != "done" && item.state != "decrypt"; active: item.state == "paused";
                 clicked => { Ui.job-action(item.row-id); } }
         }
     }
-    if Ui.jobs.length == 0: Label { horizontal-alignment: center; text: Ui.query != "" ? "没有匹配的任务" : "暂无任务"; color: T.secondary; }
+    if Ui.jobs.length == 0: Label { horizontal-alignment: center; text: Ui.query != "" ? "没有匹配的任务" : Ui.preparing && !root.uploads ? "正在准备下载…" : "暂无任务"; color: T.secondary; }
 }
 export component Backups inherits Rectangle {
     VerticalLayout {

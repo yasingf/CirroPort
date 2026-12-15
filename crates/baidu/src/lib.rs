@@ -1,6 +1,11 @@
 //! Adapts one authenticated Baidu account.
 
-use cirroport_core::{Directory, Drive, Entry, ItemKind, ListError, Listing, Page};
+mod download;
+pub use download::{DownloadOptions, Report};
+
+use cirroport_core::{
+    Directory, Drive, Entry, ItemKind, ListError, Listing, Page, SortColumn, SortOrder,
+};
 use cirroport_engine::{FileItem, NetdiskClient};
 use std::sync::Arc;
 
@@ -11,6 +16,7 @@ const PAGE_SIZE: u32 = 100;
 
 pub struct BaiduDrive {
     client: Arc<NetdiskClient>,
+    queue: download::Queue,
 }
 
 impl BaiduDrive {
@@ -18,6 +24,13 @@ impl BaiduDrive {
         NetdiskClient::new(user)
             .map(Arc::new)
             .map(Self::new)
+            .map_err(|_| ListError::Unavailable)
+    }
+
+    pub async fn quota(&self) -> Result<(u64, u64), ListError> {
+        self.client
+            .get_quota()
+            .await
             .map_err(|_| ListError::Unavailable)
     }
 
@@ -38,7 +51,10 @@ impl BaiduDrive {
     }
 
     pub fn new(client: Arc<NetdiskClient>) -> Self {
-        Self { client }
+        Self {
+            client,
+            queue: Default::default(),
+        }
     }
 }
 
@@ -50,14 +66,24 @@ impl Drive for BaiduDrive {
     fn list(&self, directory: Directory) -> Listing<'_> {
         Box::pin(async move {
             let (path, page) = location(&directory)?;
+            let (order, desc) = sort_parameters(directory.sort.unwrap_or_default());
             let response = self
                 .client
-                .get_file_list(path, page, PAGE_SIZE)
+                .get_file_list_ordered(path, page, PAGE_SIZE, order, desc)
                 .await
                 .map_err(|_| ListError::Unavailable)?;
             Ok(map_page(response.list, page))
         })
     }
+}
+
+fn sort_parameters(order: SortOrder) -> (&'static str, bool) {
+    let field = match order.column {
+        SortColumn::Name => "name",
+        SortColumn::Size => "size",
+        SortColumn::Modified => "time",
+    };
+    (field, order.descending)
 }
 
 fn location(directory: &Directory) -> Result<(&str, u32), ListError> {
@@ -123,11 +149,28 @@ mod tests {
     }
 
     #[test]
+    fn maps_sort_columns_and_direction_for_every_page() {
+        for (column, field) in [
+            (SortColumn::Name, "name"),
+            (SortColumn::Size, "size"),
+            (SortColumn::Modified, "time"),
+        ] {
+            for descending in [true, false] {
+                assert_eq!(
+                    sort_parameters(SortOrder { column, descending }),
+                    (field, descending)
+                );
+            }
+        }
+    }
+
+    #[test]
     fn root_is_one_based_and_invalid_locations_cannot_reach_the_client() {
         assert_eq!(location(&Directory::default()), Ok(("/", 1)));
         let mut dir = Directory {
             folder: Some("/资料".into()),
             cursor: Some("2".into()),
+            sort: None,
         };
         assert_eq!(location(&dir), Ok(("/资料", 2)));
         for bad in ["0", "-1", "garbage", "4294967296"] {

@@ -1,5 +1,7 @@
 // 网盘客户端实现
 
+mod quota;
+
 use crate::auth::constants::USER_AGENT as WEB_USER_AGENT; // 导入登录时的 UA,确保一致
 use crate::auth::constants::{
     API_USER_GETINFO, API_USER_INFO, BAIDU_APP_ID, CLIENT_TYPE, USER_AGENT,
@@ -817,7 +819,6 @@ impl NetdiskClient {
 
         let body = resp.text().await.context("fetch_bdstoken: 读取响应失败")?;
 
-        info!("fetch_bdstoken: /api/loginStatus 响应 = {}", body);
 
         if let Ok(json) = serde_json::from_str::<serde_json::Value>(&body) {
             if let Some(token) = json["login_info"]["bdstoken"].as_str() {
@@ -853,7 +854,6 @@ impl NetdiskClient {
             .await
             .context("fetch_bdstoken: 读取 gettemplatevariable 响应失败")?;
 
-        info!("fetch_bdstoken: /api/gettemplatevariable 响应 = {}", body2);
 
         if let Ok(json) = serde_json::from_str::<serde_json::Value>(&body2) {
             if let Some(token) = json["result"]["bdstoken"].as_str() {

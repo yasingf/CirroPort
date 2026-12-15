@@ -1,6 +1,6 @@
 //! Native file system and explicitly selected offline examples.
 use super::*;
-use cirroport_core::{Directory, Listing, Page};
+use cirroport_core::{Directory, Listing, Page, SortColumn, SortOrder};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -18,14 +18,16 @@ impl Drive for Local {
             .map(PathBuf::from)
             .unwrap_or_else(|| self.0.clone());
         Box::pin(async move {
-            tokio::task::spawn_blocking(move || read_directory(&dir))
-                .await
-                .map_err(|_| ListError::Unavailable)?
+            tokio::task::spawn_blocking(move || {
+                read_directory(&dir, location.sort.unwrap_or_default())
+            })
+            .await
+            .map_err(|_| ListError::Unavailable)?
         })
     }
 }
 
-fn read_directory(dir: &Path) -> Result<Page, ListError> {
+fn read_directory(dir: &Path, order: SortOrder) -> Result<Page, ListError> {
     let mut entries = Vec::new();
     for item in fs::read_dir(dir)
         .map_err(|_| ListError::InvalidLocation)?
@@ -54,14 +56,35 @@ fn read_directory(dir: &Path) -> Result<Page, ListError> {
             modified,
         });
     }
-    entries.sort_by(|a, b| {
-        let rank = |entry: &Entry| matches!(entry.kind, ItemKind::File { .. });
-        rank(a).cmp(&rank(b)).then_with(|| a.name.cmp(&b.name))
-    });
+    sort_entries(&mut entries, order, false);
     Ok(Page {
         entries,
         next: None,
     })
+}
+
+// Keep directories before files in either direction. Compare raw values, not formatted labels.
+fn sort_entries(entries: &mut [Entry], order: SortOrder, demo: bool) {
+    let file = |e: &Entry| matches!(e.kind, ItemKind::File { .. });
+    let key = |entry: &Entry| {
+        let number = match order.column {
+            SortColumn::Name => 0,
+            SortColumn::Size => match entry.kind {
+                ItemKind::File { bytes } => bytes as i128,
+                ItemKind::Folder { .. } if demo => {
+                    sample(&entry.name).map_or(0, |s| (s.1 * 1073741824.) as i128)
+                }
+                ItemKind::Folder { .. } => 0,
+            },
+            SortColumn::Modified => i128::from(entry.modified.unwrap_or(0)),
+        };
+        (number, entry.name.to_lowercase(), entry.name.clone())
+    };
+    if order.descending {
+        entries.sort_by_cached_key(|e| (file(e), std::cmp::Reverse(key(e))));
+    } else {
+        entries.sort_by_cached_key(|e| (file(e), key(e)));
+    }
 }
 
 pub fn size(bytes: u64) -> String {
@@ -230,6 +253,18 @@ const EXAMPLES: [&[Sample]; 4] = [
     ],
 ];
 
+fn sample(name: &str) -> Option<&'static Sample> {
+    EXAMPLES.iter().flat_map(|v| v.iter()).find(|s| s.0 == name)
+}
+
+fn sample_time(value: &str) -> Option<i64> {
+    // The offline fixtures use 15 December 2026 as their reference date.
+    let stamp = value.replace("今天", "12-15").replace("昨天", "12-14");
+    chrono::NaiveDateTime::parse_from_str(&format!("2026-{stamp}"), "%Y-%m-%d %H:%M")
+        .ok()
+        .map(|date| date.and_utc().timestamp())
+}
+
 pub struct Example(pub usize);
 impl Drive for Example {
     fn provider_name(&self) -> &'static str {
@@ -237,7 +272,7 @@ impl Drive for Example {
     }
     fn list(&self, location: Directory) -> Listing<'_> {
         Box::pin(async move {
-            let entries = if let Some(folder) = location.folder {
+            let mut entries = if let Some(folder) = location.folder {
                 vec![Entry {
                     id: format!("{folder}/notes"),
                     name: "README.txt".into(),
@@ -251,7 +286,7 @@ impl Drive for Example {
                     .map(|(idx, s)| Entry {
                         id: format!("example/{}/{idx}", self.0),
                         name: s.0.into(),
-                        modified: None,
+                        modified: sample_time(s.2),
                         kind: if s.5 {
                             ItemKind::Folder {
                                 locator: s.0.into(),
@@ -264,6 +299,9 @@ impl Drive for Example {
                     })
                     .collect()
             };
+            if let Some(sort) = location.sort {
+                sort_entries(&mut entries, sort, true);
+            }
             Ok(Page {
                 entries,
                 next: None,
@@ -304,11 +342,7 @@ pub fn describe(entry: &Entry, demo: bool, local: bool) -> FileRow {
     row.kind = kind.into();
     row.description = description.into();
     if demo {
-        if let Some(sample) = EXAMPLES
-            .iter()
-            .flat_map(|v| v.iter())
-            .find(|s| s.0 == entry.name)
-        {
+        if let Some(sample) = sample(&entry.name) {
             let bytes = (sample.1 * 1073741824.) as u64;
             row.size = size(bytes).into();
             row.bytes = bytes.to_string().into();

@@ -3,7 +3,50 @@ import { CirroTheme as T } from "@theme";
 import { Ui, FileRow } from "state.slint";
 import { Label, Note, Pill, Icon, Check, Line } from "controls.slint";
 
-component FileIcon inherits Rectangle {
+component SortHeading inherits Rectangle {
+    in property <int> column;
+    in property <string> label;
+    property <bool> active: Ui.sort-column == column || (Ui.sort-column < 0 && !Ui.demo && column == 0);
+    height: 28px;
+    border-radius: 999px;
+    accessible-role: button;
+    accessible-label: label + (active ? (Ui.descending ? "，降序" : "，升序") : "，排序");
+    accessible-action-default => { Ui.sort(root.column); }
+    background: hit.has-hover ? T.hover : transparent;
+    title := Note {
+        x: 6px; width: self.preferred-width; text: root.label; font-weight: 650;
+        color: root.active || hit.has-hover ? T.accent : T.secondary;
+    }
+    Icon {
+        x: title.x + title.width + 3px; width: 13px; height: 13px;
+        source: root.active ? @image-url("../assets/icons/down.svg") : @image-url("../assets/icons/sort.svg");
+        transform-rotation: root.active && !Ui.descending ? 180deg : 0deg;
+        ink: root.active ? T.accent : T.aux;
+    }
+    hit := TouchArea { enabled: Ui.connected; mouse-cursor: pointer; clicked => { Ui.sort(root.column); } }
+}
+
+component PagedView inherits ScrollView {
+    in property <length> prefetch: 180px;
+    in property <bool> preview;
+    in property <bool> paging: true;
+    property <int> reset: preview ? Ui.preview-reset : Ui.scroll-reset;
+    changed reset => { self.content-y = 0; }
+    property <bool> near-end: abs(self.content-y) + self.visible-height + prefetch >= self.content-height;
+    property <bool> request: paging && !Ui.locked && !Ui.login && near-end &&
+        (preview ? (Ui.preview-more && !Ui.preview-busy && !Ui.preview-failed)
+                 : (Ui.more && !Ui.busy && Ui.failure == "" && Ui.tag < 0 && Ui.query == ""));
+    // Timer only runs when more rows are needed, including when the initial page is short.
+    Timer {
+        interval: 55ms;
+        running: root.request;
+        triggered => { if root.request { Ui.command(root.preview ? "preview-more" : "more"); } }
+    }
+    horizontal-scrollbar-policy: always-off;
+    content-width: self.visible-width;
+}
+
+export component FileIcon inherits Rectangle {
     in property <string> kind;
     height: 19px; width: 19px;
     if kind == "folder": Icon { width: 100%; height: 100%; ink: T.folder; source: @image-url("../assets/icons/folder-fill.svg"); }
@@ -17,6 +60,7 @@ component Item inherits Rectangle {
     in property <int> idx;
     in property <bool> grid;
     in property <bool> compact;
+    in property <bool> child;
     background: entry.selected ? T.soft : area.has-hover ? T.hover : transparent;
     border-radius: 10px;
     property <bool> status: Ui.page == 3 && self.width > 555px && !compact && !grid;
@@ -44,8 +88,9 @@ component Item inherits Rectangle {
     }
     area := TouchArea {
         mouse-cursor: pointer;
-        pointer-event(e) => { if e.kind == PointerEventKind.down && e.button == PointerEventButton.left { Ui.select(root.idx,e.modifiers.control || e.modifiers.meta,e.modifiers.shift,false); } }
-        double-clicked => { Ui.activate(root.idx); }
+        pointer-event(e) => { if !root.child && e.kind == PointerEventKind.down && e.button == PointerEventButton.left { Ui.select(root.idx,e.modifiers.control || e.modifiers.meta,e.modifiers.shift,false); } }
+        clicked => { if root.child { Ui.preview-open(root.idx); } }
+        double-clicked => { if !root.child { Ui.activate(root.idx); } }
     }
     if !compact: Check {
         x: 10px; y: root.grid ? 8px : (root.height - self.height)/2;
@@ -53,41 +98,50 @@ component Item inherits Rectangle {
         clicked => { Ui.select(root.idx,true,false,true); }
     }
 }
+component PageStatus inherits Rectangle {
+    in property <bool> failed;
+    in property <bool> preview;
+    height: 34px;
+    if failed: Pill { label: "重新加载"; action: root.preview ? "preview-more" : "retry-list"; }
+    if !failed: Note { width: parent.width; horizontal-alignment: center; text: "加载中…"; }
+}
 component ColumnView inherits Rectangle {
-    // Three full-height, borderless columns separated only by hairlines.
     property <length> column-w: self.width / 3;
-    for part[i] in [0,1]: Rectangle {
-        x: i * root.column-w; width: root.column-w;
-        Rectangle { x: parent.width - 1px; width: 1px; background: T.line; }
-        ScrollView {
-            x: 5px; width: parent.width - 10px; horizontal-scrollbar-policy: always-off;
-            content-width: self.visible-width; content-height: (i == 0 ? Ui.ancestors.length : Ui.rows.length)*34px;
+    ScrollView {
+        x: 5px; width: root.column-w - 10px; horizontal-scrollbar-policy: always-off;
+        content-width: self.visible-width; content-height: Ui.ancestors.length*34px;
+        for path[k] in Ui.ancestors: Rectangle {
+            y: k*34px; x: 0; height: 32px; width: root.column-w - 12px;
+            background: tap.has-hover || k == Ui.ancestors.length - 1 ? T.soft : transparent;
+            border-radius: 10px;
+            FileIcon { x: 8px; kind: "folder"; }
+            Label { x: 33px; width: parent.width - 50px; text: path; font-size: 12px; }
+            Icon { x: parent.width - 17px; width: 12px; source: @image-url("../assets/icons/next.svg"); }
+            tap := TouchArea { mouse-cursor: pointer; clicked => { Ui.command("ancestor:" + k); } }
+        }
+    }
+    for part in [1,2]: Rectangle {
+        x: part * root.column-w; width: root.column-w;
+        Rectangle { x: 0; width: 1px; background: T.line; }
+        PagedView {
+            x: 5px; width: root.column-w - 10px; preview: part == 2;
+            property <[FileRow]> data: self.preview ? Ui.preview-rows : Ui.rows;
             property <int> start-row: max(0, floor(abs(self.content-y)/34px) - 1);
-            property <int> row-count: i == 1 ? clamp(Ui.rows.length - self.start-row, 0, ceil(self.height/34px) + 3) : 0;
+            property <int> row-count: clamp(self.data.length - self.start-row, 0, ceil(self.height/34px) + 3);
+            content-height: self.data.length*34px + (Ui.count > 0 ? 104px : 46px);
             for offset in self.row-count : Item {
                 property <int> j: parent.start-row + offset;
                 x: 0; y: j*34px; height: 32px; width: root.column-w - 12px;
-                entry: Ui.rows[j]; idx: j; compact: true;
+                entry: parent.data[j]; idx: j; compact: true; child: part == 2;
             }
-            for path[k] in Ui.ancestors: Rectangle {
-                visible: i == 0; y: k*34px; x: 0; height: 32px; width: root.column-w - 12px;
-                background: tap.has-hover || k == Ui.ancestors.length - 1 ? T.soft : transparent;
-                border-radius: 10px;
-                FileIcon { x: 8px; kind: "folder"; }
-                Label { x: 33px; width: parent.width - 50px; text: path; font-size: 12px; }
-                Icon { x: parent.width - 17px; width: 12px; source: @image-url("../assets/icons/next.svg"); }
-                tap := TouchArea { clicked => { Ui.command("ancestor:" + k); } }
+            if (self.preview ? Ui.preview-busy || Ui.preview-failed : Ui.rows.length > 0 && (Ui.busy || Ui.failure != "")): PageStatus {
+                preview: part == 2; width: root.column-w - 12px; y: parent.data.length*34px + 4px;
+                failed: self.preview ? Ui.preview-failed : Ui.failure != "";
             }
         }
-    }
-    Rectangle {
-        x: 2*root.column-w; width: root.column-w;
-        if Ui.current.name != "": VerticalLayout {
-            alignment: center; spacing: 8px; padding: 12px;
-            FileIcon { height: 42px; width: 42px; x: (parent.width - 42px)/2; kind: Ui.current.kind; }
-            Label { horizontal-alignment: center; text: Ui.current.name; }
-            Note { horizontal-alignment: center; text: Ui.current.description + " · " + Ui.current.size; }
-            if Ui.current.is-folder: Pill { label: "打开文件夹"; action: "open-selected"; }
+        if part == 2 && Ui.rows.length > 0 && Ui.preview-rows.length == 0 && !Ui.preview-busy && !Ui.preview-failed: Note {
+            x: 6px; width: parent.width - 12px; horizontal-alignment: center;
+            text: Ui.count == 1 && Ui.current.is-folder ? "文件夹为空" : "选择文件夹查看内容";
         }
     }
 }
@@ -101,12 +155,13 @@ component Inspector inherits Rectangle {
         x: 18px; y: 50px; width: 212px; height: 127px;
         border-radius: 12px; border-width: 1px; border-color: T.stroke;
         background: @linear-gradient(135deg, T.bright.with-alpha(0.15), T.primary.with-alpha(0.16));
-        Image { width: 93px; height: 93px; source: @image-url("../assets/cirroport.png"); }
+        if Ui.current.name != "": FileIcon { width: 56px; height: 56px; kind: Ui.current.kind; }
+        if Ui.current.name == "": Icon { width: 44px; height: 44px; ink: T.secondary; source: @image-url("../assets/icons/panel.svg"); }
     }
     if Ui.current.name == "": Note { x: 18px; y: 197px; height: 22px; text: "选择文件查看详情"; }
     if Ui.current.name != "": Rectangle {
         Label { x: 18px; y: 191px; height: 22px; width: 212px; font-weight: 700; text: Ui.current.name; }
-        Note { x: 18px; y: 214px; height: 17px; width: 212px; text: Ui.current.description + " · " + Ui.current.size; }
+        Note { x: 18px; y: 214px; height: 17px; width: 212px; text: Ui.current.description + (Ui.current.size == "—" ? "" : " · " + Ui.current.size); }
         Line { x: 18px; y: 244px; width: 212px; }
         for key[i] in ["修改日期", Ui.page == 3 ? "云端状态" : "加密算法", Ui.page == 3 ? "所在位置" : "所属账号", Ui.page == 3 ? "上传方式" : "自动解密"]: Rectangle {
             x: 18px; width: 212px; y: 253px + i*23px; height: 20px;
@@ -119,7 +174,7 @@ component Inspector inherits Rectangle {
             }
         }
         Pill { x: 18px; y: parent.height - 88px; width: 212px; primary: true;
-            label: Ui.page == 3 ? "上传到网盘" : Ui.demo ? "下载到 " + Ui.path : "下载到默认目录"; action: Ui.page == 3 ? "upload" : "download"; }
+            label: Ui.page == 3 ? "上传到网盘" : "下载"; action: Ui.page == 3 ? "upload" : "download"; }
         Pill { x: 18px; y: parent.height - 50px; width: 212px;
             label: Ui.page == 3 ? "打开所在目录" : T.mac ? "快速查看" : "跨账号复制";
             action: Ui.page == 3 ? "reveal" : T.mac ? "open-selected" : "copy"; }
@@ -157,21 +212,24 @@ export component Files inherits Rectangle {
         if Ui.view != 2: Rectangle {
             y: 0; height: 39px;
             Check { x: 10px; mixed: Ui.count > 0 && Ui.count < Ui.rows.length; checked: Ui.count > 0 && Ui.count == Ui.rows.length; clicked => { Ui.command("all"); } }
-            Note { x: 46px; text: Ui.page == 3 ? "本地名称" : "名称"; font-weight: 650; }
+            SortHeading { x: 40px; width: Ui.page == 3 ? 82px : 64px; column: 0; label: Ui.page == 3 ? "本地名称" : "名称"; }
             if Ui.page == 3 && body.width > 555px: Note { x: parent.width - 292px; text: "云端状态"; font-weight: 650; }
-            if Ui.view == 0: Note { x: parent.width - 193px; text: "大小"; font-weight: 650; }
-            if Ui.view == 0: Note { x: parent.width - 102px; text: "修改日期"; font-weight: 650; }
-            if Ui.count > 0: Pill { x: 111px; plain: true; label: "反选"; action: "invert"; size: 11px; }
-            if Ui.more: Pill { x: 171px; label: "下一页"; action: "more"; size: 11px; }
+            if Ui.view == 0: SortHeading { x: parent.width - 199px; width: 74px; column: 1; label: "大小"; }
+            if Ui.view == 0: SortHeading { x: parent.width - 108px; width: 94px; column: 2; label: "修改日期"; }
+            if Ui.count > 0: Pill { x: Ui.page == 3 ? 126px : 107px; plain: true; label: "反选"; action: "invert"; size: 11px; }
             Line { y: 38px; }
         }
         if Ui.view == 2: ColumnView { }
-        if Ui.view != 2: ScrollView {
-            y: 40px; height: body.height - 41px; horizontal-scrollbar-policy: always-off;
+        if Ui.view != 2: PagedView {
+            y: 40px; height: body.height - 41px; prefetch: self.row-h * 4;
             property <int> cols: Ui.view == 1 ? max(2, floor((body.width - 10px)/137px)) : 1;
             property <length> cell: (body.width - 5px) / self.cols;
             property <length> row-h: Ui.view == 1 ? 116px : 42px;
-            content-height: ceil(Ui.rows.length / self.cols)*self.row-h + 74px; content-width: self.visible-width;
+            content-height: ceil(Ui.rows.length / self.cols)*self.row-h + (Ui.count > 0 ? 104px : 46px);
+            if Ui.rows.length > 0 && (Ui.busy || Ui.failure != ""): PageStatus {
+                y: ceil(Ui.rows.length / parent.cols)*parent.row-h + 5px;
+                width: body.width; failed: Ui.failure != "";
+            }
             // Only instantiate the viewport and a few guard rows, even in large folders.
             property <int> first: max(0, floor(abs(self.content-y) / self.row-h) - 1)*self.cols;
             property <int> row-count: clamp(Ui.rows.length - self.first, 0, (ceil(self.height/self.row-h)+3)*self.cols);
@@ -185,6 +243,10 @@ export component Files inherits Rectangle {
         if Ui.rows.length == 0: VerticalLayout {
             alignment: center; spacing: 14px;
             Label { horizontal-alignment: center; text: Ui.busy ? "正在读取…" : Ui.failure != "" ? Ui.failure : Ui.query != "" ? "没有匹配的文件" : Ui.tag >= 0 ? "暂无匹配标签" : "目录为空"; color: T.secondary; }
+            if Ui.connected && Ui.failure != "" && !Ui.busy: HorizontalLayout {
+                alignment: center;
+                Pill { label: "重试"; action: "retry-list"; }
+            }
             if !Ui.connected && !Ui.demo && Ui.page == 0: HorizontalLayout {
                 alignment: center; spacing: 10px;
                 Pill { label: "登录百度网盘"; action: "login"; primary: true; }

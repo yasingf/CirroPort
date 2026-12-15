@@ -7,9 +7,11 @@ use std::time::{Duration, Instant};
 pub(super) struct Account {
     pub uid: u64,
     pub name: String,
-    pub capacity: f32,
-    pub quota: String,
+    space: Option<(u64, u64)>,
+    quota_job: Option<AbortHandle>,
+    quota_failed: bool,
     pub drive: Arc<BaiduDrive>,
+    pub submission: Option<AbortHandle>,
 }
 
 impl Account {
@@ -20,23 +22,98 @@ impl Account {
             .clone()
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| user.username.clone());
-        let (used, total) = (user.used_space.unwrap_or(0), user.total_space.unwrap_or(0));
-        let (capacity, quota) = if total > 0 {
-            (
-                used as f32 / total as f32,
-                format!("{} / {}", drives::size(used), drives::size(total)),
-            )
-        } else {
-            (0., "未获取".into())
-        };
+        let space = user
+            .used_space
+            .zip(user.total_space)
+            .filter(|&(_, total)| total > 0);
         let drive = Arc::new(BaiduDrive::from_session(user).ok()?);
         Some(Self {
             uid,
             name,
-            capacity,
-            quota,
+            space,
+            quota_job: None,
+            submission: None,
+            quota_failed: false,
             drive,
         })
+    }
+}
+impl Drop for Account {
+    fn drop(&mut self) {
+        if let Some(job) = self.submission.take() {
+            job.abort();
+        }
+        if let Some(job) = self.quota_job.take() {
+            job.abort();
+        }
+    }
+}
+
+impl Controller {
+    pub(super) fn show_quota(&self) {
+        let Some(w) = self.window.upgrade() else {
+            return;
+        };
+        let ui = w.global::<Ui>();
+        if ui.get_demo() {
+            return;
+        }
+        let accounts = self.accounts.borrow();
+        let account = accounts.get(self.active.get());
+        let space = account.and_then(|a| a.space);
+        let failed = account.is_some_and(|a| a.quota_failed);
+        let loading = account.is_some_and(|a| a.quota_job.is_some());
+        ui.set_quota_loading(loading);
+        ui.set_quota_failed(failed);
+        ui.set_capacity(space.map_or(0., |(used, total)| (used as f32 / total as f32).min(1.)));
+        ui.set_quota(match space {
+            Some((used, total)) => {
+                format!("{} / {}", drives::size(used), drives::size(total)).into()
+            }
+            None if account.is_none() => "未登录".into(),
+            None if failed => "获取失败".into(),
+            None => "获取中…".into(),
+        });
+    }
+
+    pub(super) fn fetch_quota(self: &Rc<Self>, force: bool) {
+        if self.window.unwrap().global::<Ui>().get_demo() {
+            return;
+        }
+        let mut accounts = self.accounts.borrow_mut();
+        let Some(a) = accounts.get_mut(self.active.get()) else {
+            return;
+        };
+        if a.quota_job.is_some() || (!force && (a.space.is_some() || a.quota_failed)) {
+            return;
+        }
+        let drive = a.drive.clone();
+        let source = drive.clone();
+        let task = self.io.spawn(async move {
+            tokio::time::timeout(Duration::from_secs(18), source.quota())
+                .await
+                .ok()?
+                .ok()
+        });
+        a.quota_job = Some(task.abort_handle());
+        a.quota_failed = false;
+        drop(accounts);
+        self.show_quota();
+        let weak = Rc::downgrade(self);
+        slint::spawn_local(async move {
+            let result = task.await.ok().flatten();
+            let Some(c) = weak.upgrade() else { return };
+            let mut accounts = c.accounts.borrow_mut();
+            let Some(a) = accounts.iter_mut().find(|a| Arc::ptr_eq(&a.drive, &drive)) else {
+                return;
+            };
+            a.quota_job = None;
+            a.quota_failed = result.is_none();
+            a.space = result.or(a.space);
+            drop(accounts);
+            c.show_quota();
+        })
+        .unwrap();
     }
 }
 #[derive(Default)]
@@ -145,11 +222,12 @@ impl Controller {
                 }
                 let mut accounts = self.accounts.borrow_mut();
                 if !accounts.is_empty() {
-                    accounts.remove(self.active.get());
+                    self.stop_downloads(&accounts.remove(self.active.get()));
                 }
                 drop(accounts);
                 self.active.set(0);
                 self.account_list();
+                self.reset_tasks();
                 self.navigate(0);
                 return;
             }
@@ -248,13 +326,18 @@ impl Controller {
                     }
                     Progress::SignedIn(account) => {
                         let mut accounts = c.accounts.borrow_mut();
-                        accounts.retain(|old| old.uid != account.uid);
+                        if let Some(index) = accounts.iter().position(|old| old.uid == account.uid)
+                        {
+                            c.stop_downloads(&accounts.remove(index));
+                        }
                         c.active.set(accounts.len());
                         accounts.push(account);
                         drop(accounts);
                         c.account_list();
                         c.end_login();
+                        c.reset_tasks();
                         c.navigate(0);
+                        c.fetch_quota(true);
                         return;
                     }
                 }

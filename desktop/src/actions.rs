@@ -12,11 +12,18 @@ impl Controller {
         let c = self.clone();
         ui.on_activate(move |idx| c.activate(idx as usize));
         let c = self.clone();
+        ui.on_sort(move |idx| c.sort(idx));
+        let c = self.clone();
+        ui.on_view_changed(move || c.sync_preview());
+        let c = self.clone();
+        ui.on_preview_open(move |idx| c.enter_preview(idx as usize));
+        let c = self.clone();
         ui.on_select(move |idx, ctrl, shift, _| c.mark(idx as usize, ctrl, shift));
         let c = self.clone();
         ui.on_search(move |_| {
             c.selected.borrow_mut().clear();
             c.anchor.set(None);
+            c.reset_scroll();
             c.filter();
         });
         let c = self.clone();
@@ -25,6 +32,7 @@ impl Controller {
         ui.on_choose_account(move |idx| {
             if idx >= 0 && (idx as usize) < c.accounts.borrow().len() {
                 c.active.set(idx as usize);
+                c.reset_tasks();
                 c.navigate(0);
             }
         });
@@ -89,6 +97,12 @@ impl Controller {
         self.history.borrow_mut().clear();
         self.initial_selection.set(false);
         self.tasks_refresh();
+        if !ui.get_demo() {
+            self.show_quota();
+            if page == 0 || page == 7 {
+                self.fetch_quota(false);
+            }
+        }
         if page >= 4 {
             self.select(None);
             return;
@@ -116,13 +130,9 @@ impl Controller {
         } else {
             if let Some(a) = self.accounts.borrow().get(self.active.get()) {
                 account = a.name.clone();
-                if page == 0 || page == 3 {
-                    capacity = a.capacity;
-                    quota = a.quota.clone();
-                    if page == 0 {
-                        drive = Some(a.drive.clone());
-                        label = format!("{} / 全部文件", a.name);
-                    }
+                if page == 0 {
+                    drive = Some(a.drive.clone());
+                    label = format!("{} / 全部文件", a.name);
                 }
             }
             if page == 3 {
@@ -141,8 +151,12 @@ impl Controller {
                 .to_string()
                 .into(),
         );
-        ui.set_capacity(capacity);
-        ui.set_quota(quota.into());
+        if demo {
+            ui.set_quota_loading(false);
+            ui.set_quota_failed(false);
+            ui.set_capacity(capacity);
+            ui.set_quota(quota.into());
+        }
         if label.is_empty() {
             label = ui.get_heading().to_string()
         }
@@ -151,7 +165,47 @@ impl Controller {
         self.select(drive);
     }
 
-    fn location(&self) {
+    fn sort(self: &Rc<Self>, index: i32) {
+        use cirroport_core::{SortColumn, SortOrder};
+        let w = self.window.unwrap();
+        let ui = w.global::<Ui>();
+        if ui.get_locked() || !ui.get_file_page() || !ui.get_connected() {
+            return;
+        }
+        let column = match index {
+            0 => SortColumn::Name,
+            1 => SortColumn::Size,
+            2 => SortColumn::Modified,
+            _ => return,
+        };
+        let current = if ui.get_sort_column() < 0 && !ui.get_demo() {
+            0
+        } else {
+            ui.get_sort_column()
+        };
+        let descending = if current == index {
+            !ui.get_descending()
+        } else {
+            index != 0
+        };
+        ui.set_sort_column(index);
+        ui.set_descending(descending);
+        let request = self
+            .browser
+            .borrow_mut()
+            .reorder(SortOrder { column, descending });
+        // IDs remain valid in the same directory. Range anchors and cursors do not.
+        self.cancel();
+        self.initial_selection.set(false);
+        self.anchor.set(None);
+        self.reset_scroll();
+        self.rows.set_vec(Vec::new());
+        if let Some(request) = request {
+            self.start(request);
+        }
+    }
+
+    pub(super) fn location(&self) {
         let w = self.window.unwrap();
         let ui = w.global::<Ui>();
         let history = self.history.borrow();
@@ -172,12 +226,13 @@ impl Controller {
         ui.set_query("".into());
     }
 
-    pub(super) fn filter(&self) {
+    pub(super) fn filter(self: &Rc<Self>) {
         let Some(w) = self.window.upgrade() else {
             return;
         };
         let ui = w.global::<Ui>();
         if ui.get_page() >= 4 {
+            self.summary();
             self.tasks_refresh();
             return;
         }
@@ -210,7 +265,7 @@ impl Controller {
         self.rows.set_vec(rows);
         self.summary();
     }
-    fn summary(&self) {
+    fn summary(self: &Rc<Self>) {
         let w = self.window.unwrap();
         let ui = w.global::<Ui>();
         let mut total = 0u64;
@@ -223,8 +278,9 @@ impl Controller {
                 first = Some(row)
             }
         }
-        ui.set_current(first.or_else(|| self.rows.row_data(0)).unwrap_or_default());
+        ui.set_current(first.unwrap_or_default());
         ui.set_count(count);
+        self.sync_preview();
         let suffix = if total > 0 {
             format!(" · {}", drives::size(total))
         } else {
@@ -232,7 +288,7 @@ impl Controller {
         };
         ui.set_summary(format!("已选 {count} 项{suffix}").into());
     }
-    fn update_checks(&self) {
+    fn update_checks(self: &Rc<Self>) {
         let selected = self.selected.borrow();
         for i in 0..self.rows.row_count() {
             if let Some(mut row) = self.rows.row_data(i) {
@@ -245,7 +301,7 @@ impl Controller {
         }
         self.summary();
     }
-    fn mark(&self, index: usize, ctrl: bool, shift: bool) {
+    fn mark(self: &Rc<Self>, index: usize, ctrl: bool, shift: bool) {
         let Some(row) = self.rows.row_data(index) else {
             return;
         };
@@ -332,7 +388,11 @@ impl Controller {
                 let idx = self.rows.iter().position(|r| r.selected).unwrap_or(0);
                 self.activate(idx);
             }
-            "more" => window.invoke_load_more(),
+            "preview-more" => self.load_preview(),
+            "more" if ui.get_file_page() => window.invoke_load_more(),
+            "retry-list" if ui.get_more() => window.invoke_load_more(),
+            "retry-list" => self.command("refresh"),
+            "refresh-quota" => self.fetch_quota(true),
             "up" => {
                 let idx = self.history.borrow().len().saturating_sub(2);
                 self.ancestor(idx);
@@ -343,6 +403,9 @@ impl Controller {
                 }
             }
             "refresh" => {
+                if ui.get_page() == 0 {
+                    self.fetch_quota(true);
+                }
                 let loc = self.history.borrow().last().and_then(|v| v.1.clone());
                 self.open(loc);
             }
@@ -414,6 +477,29 @@ impl Controller {
                     .unwrap_or_else(|| self.local.borrow().clone());
                 if !platform::reveal(&path) {
                     self.notify("无法打开此目录");
+                }
+            }
+            "pick-destination" if ui.get_modal() == 5 => {
+                let path = PathBuf::from(ui.get_destination().as_str());
+                let base = path
+                    .ancestors()
+                    .find(|p| p.is_dir())
+                    .map(PathBuf::from)
+                    .unwrap_or_else(drives::home);
+                use slint::winit_030::WinitWindowAccessor;
+                let dialog = rfd::FileDialog::new()
+                    .set_title("选择下载目录")
+                    .set_directory(base);
+                let dialog = window
+                    .window()
+                    .with_winit_window(|w| dialog.clone().set_parent(w))
+                    .unwrap_or(dialog);
+                if let Some(folder) = dialog.pick_folder() {
+                    if let Some(path) = folder.to_str() {
+                        ui.set_destination(path.into());
+                    } else {
+                        self.notify("无法识别该目录，请重新选择");
+                    }
                 }
             }
             "flyout" => ui.set_overlay(3),

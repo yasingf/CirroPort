@@ -2,6 +2,36 @@ use std::sync::{Arc, Mutex};
 
 use cirroport_core::{Browser, Directory, Drive, Entry, ItemKind, ListError, Listing, Page};
 
+use cirroport_core::{SortColumn, SortOrder};
+#[tokio::test]
+async fn sort_resets_the_cursor_and_preview_has_an_independent_request() {
+    let drive = Fake::new("sorted");
+    let mut browser = Browser::default();
+    let root = browser.select(Some(drive.clone())).unwrap();
+    assert!(browser.finish(root.execute().await));
+    let old = browser.more().unwrap().execute().await;
+    let order = SortOrder {
+        column: SortColumn::Modified,
+        descending: true,
+    };
+    let sorted = browser.reorder(order).unwrap().execute().await;
+    assert!(!browser.finish(old));
+    assert!(browser.finish(sorted));
+    let mut preview = browser.fork();
+    let child = preview.open(Some("/child".into())).unwrap().execute().await;
+    assert!(!browser.finish(child));
+    let next = browser.more().unwrap().execute().await;
+    assert!(browser.finish(next));
+    let requests = drive.requests.lock().unwrap();
+    assert_eq!(requests[2].cursor, None);
+    assert_eq!(requests[2].sort, Some(order));
+    assert_eq!(requests[3].folder.as_deref(), Some("/child"));
+    assert_eq!(requests[3].sort, Some(order));
+    assert_eq!(requests[4].sort, Some(order));
+    assert_eq!(requests[4].folder, None);
+    assert_eq!(requests[4].cursor.as_deref(), Some("opaque-token"));
+}
+
 struct Fake {
     name: &'static str,
     requests: Mutex<Vec<Directory>>,

@@ -43,7 +43,7 @@ export component Shell inherits Window {
             return reject;
         }
         pane := Rectangle {
-            border-radius: T.panel-radius + T.inset;
+            border-radius: Ui.maximized ? 0px : T.panel-radius + T.inset;
             border-color: T.stroke; border-width: 1px; clip: true;
             background: T.native-glass ? T.base.with-alpha(T.mac ? 0.57 : T.material == 0 ? 0.61 : 0.78) :
                 @linear-gradient(138deg, T.base, T.base.mix(T.bright,0.16) 47%, T.base.mix(T.primary,0.17));

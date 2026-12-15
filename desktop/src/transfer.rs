@@ -1,8 +1,11 @@
 use super::*;
 
 pub(super) struct Task {
-    queue: i32,
-    job: Job,
+    pub(super) queue: i32,
+    pub(super) job: Job,
+    pub(super) id: String,
+    pub(super) speed: u64,
+    pub(super) bytes: u64,
 }
 impl Task {
     fn example(
@@ -22,6 +25,9 @@ impl Task {
         };
         Self {
             queue,
+            id: String::new(),
+            speed: 0,
+            bytes: 0,
             job: Job {
                 row_id: 0,
                 name: name.into(),
@@ -47,7 +53,9 @@ impl Task {
 }
 
 impl Controller {
-    pub(super) fn reset_tasks(&self) {
+    pub(super) fn reset_tasks(self: &Rc<Self>) {
+        self.download_tick.stop();
+        self.snapshot_id.set(self.snapshot_id.get().wrapping_add(1));
         let w = self.window.unwrap();
         let ui = w.global::<Ui>();
         let demo = ui.get_demo();
@@ -156,6 +164,10 @@ impl Controller {
             .into(),
         );
         self.tasks_refresh();
+        ui.set_preparing(false);
+        if !demo {
+            self.poll_downloads();
+        }
     }
 
     fn queue(&self) -> i32 {
@@ -177,10 +189,31 @@ impl Controller {
         let mut jobs = Vec::new();
         let mut active = false;
         let mut speed = false;
+        let mut bps = 0u64;
+        let mut completed = 0;
+        let mut total = 0u64;
+        let mut concurrent = 0;
+        let mut note = String::new();
         let mut counts = [0, 0];
         let mut paused = false;
         for (i, t) in tasks.iter().enumerate() {
-            let running = matches!(t.job.state.as_str(), "upload" | "download");
+            let running = matches!(
+                t.job.state.as_str(),
+                "upload" | "download" | "waiting" | "decrypt"
+            );
+            if t.queue == 0 {
+                if t.job.state == "done" {
+                    completed += 1;
+                    total = total.saturating_add(t.bytes);
+                }
+                if t.job.state == "download" {
+                    concurrent += 1;
+                    bps = bps.saturating_add(t.speed);
+                    if note.is_empty() {
+                        note = format!("{} · {:.0}%", t.job.name, t.job.amount * 100.);
+                    }
+                }
+            }
             if t.queue == 0 && running {
                 speed = true;
             }
@@ -210,18 +243,41 @@ impl Controller {
         ui.set_jobs(Rc::new(VecModel::from(jobs)).into());
         ui.set_download_count(count(counts[0]));
         ui.set_upload_count(count(counts[1]));
-        ui.set_speed(
-            if speed && ui.get_demo() {
-                "42.6 MB/s"
-            } else {
-                "0 B/s"
-            }
-            .into(),
-        );
+        ui.set_speed(if speed && ui.get_demo() {
+            "42.6 MB/s".into()
+        } else {
+            format!("{}/s", drives::size(bps)).into()
+        });
+        ui.set_running_downloads(concurrent);
+        ui.set_completed_count(completed);
+        ui.set_completed_size(drives::size(total).into());
+        ui.set_transfer_note(if !note.is_empty() {
+            note.into()
+        } else if counts[0] > 0 {
+            format!("{} 项等待或暂停", counts[0]).into()
+        } else {
+            "暂无后台传输".into()
+        });
         ui.set_paused(!active && paused);
         platform::update_speed(&w);
     }
-    pub(super) fn task_action(&self, i: i32) {
+    pub(super) fn task_action(self: &Rc<Self>, i: i32) {
+        let w = self.window.unwrap();
+        let ui = w.global::<Ui>();
+        if ui.get_locked() {
+            return;
+        }
+        if !ui.get_demo() {
+            let tasks = self.tasks.borrow();
+            if let Some(t) = tasks.get(i as usize) {
+                self.control_downloads(
+                    Some(t.id.clone()),
+                    matches!(t.job.state.as_str(), "paused" | "failed"),
+                    false,
+                );
+            }
+            return;
+        }
         let mut tasks = self.tasks.borrow_mut();
         let Some(t) = tasks.get_mut(i as usize) else {
             return;
@@ -244,6 +300,9 @@ impl Controller {
         let demo = ui.get_demo();
         match key {
             "queue" => self.tasks_refresh(),
+            "pause" | "clear-jobs" if !demo && self.queue() == 0 => {
+                self.control_downloads(None, ui.get_paused(), key == "clear-jobs")
+            }
             "pause" => {
                 for t in self
                     .tasks
@@ -267,13 +326,26 @@ impl Controller {
                 ui.set_last_run("刚刚 · 扫描完成，无新增文件".into());
                 self.notify("示例扫描完成");
             }
-            "new" | "offline" | "new-share" | "new-download" | "delete" => {
+            "new-download" => {
+                self.navigate(0);
+                self.notify("请在网盘中选择要下载的文件或文件夹");
+            }
+            "download" => {
+                if !ui.get_file_page() || ui.get_page() == 3 || ui.get_count() == 0 {
+                    self.notify("请先选择网盘文件或文件夹");
+                    return;
+                }
+                ui.set_destination(ui.get_path());
+                ui.set_download_conflict(ui.get_conflict());
+                ui.set_modal(5);
+            }
+            "new" | "offline" | "new-share" | "delete" => {
                 let (modal, title) = match key {
                     "new" => (1, "新建文件夹"),
                     "offline" => (2, "新建离线任务"),
                     "new-share" => (3, "转存分享"),
                     "delete" => (4, "移除所选示例项？"),
-                    _ => (5, "新建下载"),
+                    _ => unreachable!(),
                 };
                 if !demo && (modal != 1 || !ui.get_connected()) {
                     self.notify("该操作尚未接入，未更改任何文件");
@@ -282,6 +354,11 @@ impl Controller {
                 ui.set_field("".into());
                 ui.set_modal_title(title.into());
                 ui.set_modal(modal);
+            }
+            "confirm" if ui.get_modal() == 5 && !demo => self.begin_download(),
+            "confirm" if ui.get_modal() == 5 => {
+                ui.set_modal(0);
+                self.transfer_action("demo-download");
             }
             "confirm" => {
                 let mode = ui.get_modal();
@@ -324,8 +401,8 @@ impl Controller {
                         self.rows.set_vec(kept);
                         self.command("clear");
                     }
-                    2 | 3 | 5 => {
-                        let q = if mode == 5 { 0 } else { mode };
+                    2 | 3 => {
+                        let q = mode;
                         self.tasks.borrow_mut().push(Task::example(
                             q,
                             &value,
@@ -340,9 +417,9 @@ impl Controller {
                     _ => (),
                 }
             }
-            "download" | "upload" | "encrypt" | "share" if demo => {
+            "demo-download" | "upload" | "encrypt" | "share" if demo => {
                 let q = match key {
-                    "download" => 0,
+                    "demo-download" => 0,
                     "share" => 3,
                     _ => 1,
                 };

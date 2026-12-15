@@ -1,0 +1,279 @@
+use super::*;
+use cirroport_baidu::{BaiduDrive, DownloadOptions};
+use cirroport_engine::downloader::{DownloadConflictStrategy, DownloadTask, TaskStatus};
+use transfer::Task;
+
+impl Task {
+    fn from_download(t: DownloadTask) -> Self {
+        let (state, action, detail) = match t.status {
+            TaskStatus::Pending => ("waiting", "暂停", "等待下载".into()),
+            TaskStatus::Downloading => ("download", "暂停", format!("{}/s", drives::size(t.speed))),
+            TaskStatus::Paused => ("paused", "继续", "已暂停".into()),
+            TaskStatus::Failed => ("failed", "重试", "下载失败，请检查网络和保存目录".into()),
+            TaskStatus::Completed => (
+                "done",
+                "已完成",
+                t.local_path.to_string_lossy().into_owned(),
+            ),
+            TaskStatus::Decrypting => ("decrypt", "解密中", "正在还原文件".into()),
+        };
+        let amount = if state == "done" {
+            1.
+        } else {
+            (t.downloaded_size as f32 / t.total_size.max(1) as f32).min(1.)
+        };
+        let name = t
+            .local_path
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy();
+        let caption = if state == "done" {
+            drives::size(t.total_size)
+        } else {
+            format!(
+                "{} / {}",
+                drives::size(t.downloaded_size),
+                drives::size(t.total_size)
+            )
+        };
+        Self {
+            queue: 0,
+            id: t.id,
+            speed: t.speed,
+            bytes: t.total_size,
+            job: Job {
+                row_id: 0,
+                name: name.as_ref().into(),
+                caption: caption.into(),
+                detail: detail.into(),
+                state: state.into(),
+                amount,
+                action: action.into(),
+            },
+        }
+    }
+}
+
+impl Controller {
+    fn active_drive(&self) -> Option<Arc<BaiduDrive>> {
+        self.accounts
+            .borrow()
+            .get(self.active.get())
+            .map(|a| a.drive.clone())
+    }
+
+    pub(super) fn begin_download(self: &Rc<Self>) {
+        let w = self.window.unwrap();
+        let ui = w.global::<Ui>();
+        if ui.get_page() != 0 || !ui.get_connected() || ui.get_demo() || ui.get_modal() != 5 {
+            return;
+        }
+        let destination = PathBuf::from(ui.get_destination().as_str());
+        if !destination.is_absolute() || !destination.is_dir() {
+            self.notify("请点击「更改」选择可用的下载目录");
+            return;
+        }
+        let ids: HashSet<_> = self
+            .rows
+            .iter()
+            .filter(|r| r.selected)
+            .map(|r| r.id.to_string())
+            .collect();
+        let entries = self
+            .browser
+            .borrow()
+            .entries()
+            .iter()
+            .filter(|e| ids.contains(&e.id))
+            .cloned()
+            .collect::<Vec<_>>();
+        if entries.is_empty() {
+            self.notify("请重新选择文件或文件夹");
+            return;
+        }
+        let parent = self
+            .history
+            .borrow()
+            .last()
+            .and_then(|v| v.1.clone())
+            .unwrap_or_else(|| "/".into());
+        let mut accounts = self.accounts.borrow_mut();
+        let Some(a) = accounts.get_mut(self.active.get()) else {
+            return;
+        };
+        if a.submission.is_some() {
+            self.notify("正在准备上一批下载，请稍后再试");
+            return;
+        }
+        let drive = a.drive.clone();
+        let worker = drive.clone();
+        let step = |i| ui.get_steps().row_data(i).unwrap_or(1);
+        let opts = DownloadOptions {
+            destination,
+            concurrent: step(0) as usize,
+            threads: step(1) as usize,
+            retries: step(3) as u32,
+            conflict: match ui.get_download_conflict() {
+                1 => DownloadConflictStrategy::Skip,
+                2 => DownloadConflictStrategy::Overwrite,
+                _ => DownloadConflictStrategy::AutoRename,
+            },
+        };
+        let work = self
+            .io
+            .spawn(async move { worker.enqueue(parent, entries, opts).await });
+        a.submission = Some(work.abort_handle());
+        drop(accounts);
+        ui.set_modal(0);
+        self.navigate(4);
+        self.poll_downloads();
+        let weak = Rc::downgrade(self);
+        slint::spawn_local(async move {
+            let result = work.await.ok().flatten();
+            let Some(c) = weak.upgrade() else { return };
+            let Some(w) = c.window.upgrade() else { return };
+            let mut accounts = c.accounts.borrow_mut();
+            let Some(idx) = accounts.iter().position(|a| Arc::ptr_eq(&a.drive, &drive)) else {
+                return;
+            };
+            accounts[idx].submission = None;
+            drop(accounts);
+            if w.global::<Ui>().get_demo() || idx != c.active.get() {
+                return;
+            }
+            c.poll_downloads();
+            match result {
+                Some(r) if r.failed + r.skipped > 0 => c.notify(&format!(
+                    "已添加 {} 项，跳过 {} 项，失败 {} 项",
+                    r.started, r.skipped, r.failed
+                )),
+                Some(r) if r.started == 0 => c.notify("文件夹已创建，没有需要下载的文件"),
+                Some(_) => (),
+                None => c.notify("无法创建下载任务，请检查目录和账号"),
+            }
+        })
+        .unwrap();
+    }
+
+    pub(super) fn stop_downloads(&self, account: &session::Account) {
+        if let Some(job) = &account.submission {
+            job.abort();
+        }
+        if let Some(manager) = account.drive.downloads() {
+            self.io.spawn(async move {
+                let ids = manager.get_pausable_task_ids().await;
+                manager.batch_pause(&ids).await;
+            });
+        }
+    }
+
+    pub(super) fn control_downloads(
+        self: &Rc<Self>,
+        id: Option<String>,
+        resume: bool,
+        clear: bool,
+    ) {
+        let Some(engine) = self.active_drive().and_then(|d| d.downloads()) else {
+            return;
+        };
+        let work = self.io.spawn(async move {
+            if clear {
+                engine.clear_completed().await;
+                return true;
+            }
+            let ids = if let Some(id) = id {
+                vec![id]
+            } else if resume {
+                engine.get_resumable_task_ids().await
+            } else {
+                engine.get_pausable_task_ids().await
+            };
+            let results = if resume {
+                engine.batch_resume(&ids).await
+            } else {
+                engine.batch_pause(&ids).await
+            };
+            results.into_iter().all(|(_, ok, _)| ok)
+        });
+        let weak = Rc::downgrade(self);
+        slint::spawn_local(async move {
+            let ok = matches!(work.await, Ok(true));
+            if let Some(c) = weak.upgrade() {
+                if !ok {
+                    c.notify("部分任务状态已变化，请重试");
+                }
+                c.poll_downloads();
+            }
+        })
+        .unwrap();
+    }
+
+    // No periodic work while the queue is idle. Ignore stale reads after a
+    // command, logout or account change, even when switching back immediately.
+    pub(super) fn poll_downloads(self: &Rc<Self>) {
+        let Some(w) = self.window.upgrade() else {
+            return;
+        };
+        let ui = w.global::<Ui>();
+        if ui.get_demo() {
+            return;
+        }
+        self.download_tick.stop();
+        let version = self.snapshot_id.get().wrapping_add(1);
+        self.snapshot_id.set(version);
+        let accounts = self.accounts.borrow();
+        let Some(a) = accounts.get(self.active.get()) else {
+            return;
+        };
+        let preparing = a.submission.is_some();
+        ui.set_preparing(preparing);
+        let Some(manager) = a.drive.downloads() else {
+            if preparing {
+                self.schedule_poll();
+            }
+            return;
+        };
+        let work = self.io.spawn(async move {
+            let mut tasks = manager.get_all_tasks().await;
+            tasks.sort_by(|a, b| {
+                b.created_at
+                    .cmp(&a.created_at)
+                    .then_with(|| a.id.cmp(&b.id))
+            });
+            tasks
+        });
+        let weak = Rc::downgrade(self);
+        slint::spawn_local(async move {
+            let Ok(tasks) = work.await else { return };
+            let Some(c) = weak.upgrade() else { return };
+            if version != c.snapshot_id.get() || c.window.upgrade().is_none() {
+                return;
+            }
+            let active = tasks.iter().any(|t| {
+                matches!(
+                    t.status,
+                    TaskStatus::Pending | TaskStatus::Downloading | TaskStatus::Decrypting
+                )
+            });
+            c.tasks
+                .replace(tasks.into_iter().map(Task::from_download).collect());
+            c.tasks_refresh();
+            if preparing || active {
+                c.schedule_poll();
+            }
+        })
+        .unwrap();
+    }
+    fn schedule_poll(self: &Rc<Self>) {
+        let weak = Rc::downgrade(self);
+        self.download_tick.start(
+            slint::TimerMode::SingleShot,
+            std::time::Duration::from_millis(500),
+            move || {
+                if let Some(c) = weak.upgrade() {
+                    c.poll_downloads();
+                }
+            },
+        );
+    }
+}

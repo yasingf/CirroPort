@@ -82,15 +82,22 @@ export component Settings inherits Rectangle {
             GroupTitle { y: 0; text: "多账号管理"; }
             Pill { x: parent.width - self.width; y: 0; label: "＋ 添加账号"; action: "login"; }
             Card { y: 44px; height: 64px * max(1, Ui.accounts.length);
-                if Ui.accounts.length == 0: Setting { label: Ui.demo ? "Yasin_Main · SVIP" : "暂无已登录账号"; last: true; Note { width: parent.width - 18px; horizontal-alignment: right; text: Ui.quota; } }
+                if Ui.accounts.length == 0: Setting { height: 64px; label: Ui.demo ? "Yasin_Main · SVIP" : "暂无已登录账号"; last: true; if Ui.demo: Pill { x: parent.width - self.width - 18px; label: "当前使用"; active: true; } }
                 for account[i] in Ui.accounts: Setting {
-                    y: i*64px; label: account; last: i == Ui.accounts.length - 1;
+                    y: i*64px; height: 64px; label: account; last: i == Ui.accounts.length - 1;
                     Pill { x: parent.width - self.width - 18px; label: Ui.username == account ? "当前使用" : "切换"; active: Ui.username == account; clicked => { Ui.choose-account(i); } }
                 }
             }
             GroupTitle { y: 67px + 64px*max(1,Ui.accounts.length); text: "云端配额"; }
             Card { y: 101px + 64px*max(1,Ui.accounts.length); height: 120px;
-                Setting { y: 0; label: "已用空间"; Label { width: parent.width - 18px; horizontal-alignment: right; text: Ui.quota; color: T.accent; } }
+                Setting { y: 0; label: "已用空间";
+                    Label {
+                        x: 104px; y: 0; height: 100%; width: parent.width - 122px - (Ui.quota-failed ? 76px : 0px);
+                        horizontal-alignment: right; text: Ui.quota;
+                        color: Ui.quota-failed || Ui.quota-loading || Ui.username == "登录" ? T.secondary : T.ink;
+                    }
+                    if Ui.quota-failed: Pill { width: 64px; x: parent.width - self.width - 18px; label: "重试"; action: "refresh-quota"; }
+                }
                 SwitchRow { y: 60px; idx: 6; label: "多账号并发槽自动调度"; last: true; }
             }
         }

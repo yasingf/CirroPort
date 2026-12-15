@@ -1,9 +1,11 @@
 //! Native entry point. Slint owns the main thread; network tasks run on Tokio.
 
 mod actions;
+mod download;
 mod drives;
 mod platform;
 mod preferences;
+mod preview;
 mod session;
 mod transfer;
 
@@ -70,6 +72,9 @@ struct Controller {
     window: slint::Weak<Shell>,
     browser: RefCell<Browser>,
     rows: Rc<VecModel<FileRow>>,
+    preview: RefCell<Browser>,
+    preview_parent: RefCell<Option<String>>,
+    preview_job: RefCell<Option<AbortHandle>>,
     io: Handle,
     running: RefCell<Option<AbortHandle>>,
     selected: RefCell<HashSet<String>>,
@@ -83,6 +88,8 @@ struct Controller {
     tasks: RefCell<Vec<transfer::Task>>,
     local: RefCell<PathBuf>,
     toast: slint::Timer,
+    download_tick: slint::Timer,
+    snapshot_id: Cell<u64>,
     initial_selection: Cell<bool>,
 }
 
@@ -91,6 +98,9 @@ impl Controller {
         let controller = Rc::new(Self {
             window: window.as_weak(),
             browser: RefCell::new(Browser::default()),
+            preview: Default::default(),
+            preview_parent: Default::default(),
+            preview_job: Default::default(),
             rows: Rc::new(VecModel::default()),
             io,
             running: RefCell::default(),
@@ -105,6 +115,8 @@ impl Controller {
             tasks: Default::default(),
             local: RefCell::new(drives::home()),
             toast: Default::default(),
+            download_tick: Default::default(),
+            snapshot_id: Default::default(),
             initial_selection: Default::default(),
         });
         window.set_files(controller.rows.clone().into());
@@ -138,10 +150,18 @@ impl Controller {
         self.cancel();
         self.selected.borrow_mut().clear();
         self.anchor.set(None);
+        self.reset_scroll();
         self.rows.set_vec(Vec::new());
         match request {
             Some(request) => self.start(request),
             None => self.refresh(),
+        }
+    }
+
+    fn reset_scroll(&self) {
+        if let Some(w) = self.window.upgrade() {
+            let ui = w.global::<Ui>();
+            ui.set_scroll_reset(ui.get_scroll_reset().wrapping_add(1));
         }
     }
 
@@ -152,7 +172,14 @@ impl Controller {
     }
 
     fn start(self: &Rc<Self>, request: Request) {
-        self.refresh();
+        if self.browser.borrow().entries().is_empty() {
+            self.refresh();
+        } else if let Some(w) = self.window.upgrade() {
+            // Keep the current model and scroll offset intact during page requests.
+            w.set_busy(true);
+            w.set_can_load_more(false);
+            w.set_error_message(Default::default());
+        }
         let fallback = request.unavailable();
         let task = self.io.spawn(request.execute());
         self.running.replace(Some(task.abort_handle()));
@@ -171,7 +198,7 @@ impl Controller {
         .expect("Slint event loop must be initialized on the main thread");
     }
 
-    fn refresh(&self) {
+    fn refresh(self: &Rc<Self>) {
         let Some(window) = self.window.upgrade() else {
             return;
         };
