@@ -60,7 +60,7 @@ lipo -archs "$app/Contents/MacOS/cirroport"
 codesign --verify --strict --verbose=2 "$app"
 ```
 
-脚本在 Cargo 输出目录的 `dist` 子目录生成 ZIP，保留可执行权限。测试包使用本地临时签名，没有 Developer ID 发行签名或 Apple 公证。0.2.10-dev 的 ARM64 包在 macOS 27.3 上原生构建。重新解压后通过了 `codesign --verify --deep --strict` 校验和离线示例启动测试。菜单栏、钥匙串和真实账号仍需手动联调。
+脚本在 Cargo 输出目录的 `dist` 子目录生成 ZIP，保留可执行权限。测试包使用本地临时签名，没有 Developer ID 发行签名或 Apple 公证。0.2.10 的 ARM64 包在 macOS 27.3 上原生构建。重新解压后通过了 `codesign --verify --deep --strict` 校验和离线示例启动测试。菜单栏、钥匙串和真实账号仍需手动联调。
 
 ### macOS 窗口回归测试
 

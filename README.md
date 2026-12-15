@@ -6,7 +6,7 @@
 
 一款用 Rust 和 Slint 开发的原生桌面网盘客户端。在同一个窗口浏览网盘和本机目录，查看文件详情与传输任务。界面与网盘引擎在同一进程内运行。
 
-**0.2.10-dev · macOS 桌面预览**　[更新记录](CHANGELOG.md) · [主分支提交](https://github.com/yasingf/CirroPort/commits/main/) · [三平台构建](https://github.com/yasingf/CirroPort/actions/workflows/desktop.yml) · [开发指南](docs/desktop.md)
+**[下载 CirroPort 0.2.10](https://github.com/yasingf/CirroPort/releases/tag/v0.2.10)**　[更新记录](CHANGELOG.md) · [主分支提交](https://github.com/yasingf/CirroPort/commits/main/) · [三平台构建](https://github.com/yasingf/CirroPort/actions/workflows/desktop.yml) · [开发指南](docs/desktop.md)
 
 ![Windows 文件列表、批量操作和详情面板](docs/screenshots/windows-files.png)
 
@@ -24,17 +24,19 @@
 
 [查看 macOS 三栏布局预览](docs/screenshots/macos-layout.png)　该图在 Windows 上渲染，只展示布局。实际玻璃效果取决于 macOS 版本与透明度设置。
 
-## 选择测试包
+## 下载安装
 
-**Mac 请使用 0.2.10-dev**。该版本修复了鼠标经过按钮时的闪退和窗口不透明的问题。Windows 安装版和便携版继续使用 0.2.8-dev。
+Windows 和 macOS 均可下载 0.2.10。第一次打开时可点击「体验示例」，无需登录即可查看界面和预览样例。Linux 暂需自行构建。
 
-| 平台 | 测试包 | 用法 |
+| 平台 | 下载 | 用法 |
 | --- | --- | --- |
-| Windows x64 安装版 | `windows-x64-setup.msi` | 为当前用户安装，从开始菜单启动。沿用以前普通桌面版的资料。可从系统设置卸载，保留设置、登录信息和下载文件 |
-| Windows x64 便携版 | `windows-x64-portable.zip` | 解压到可写目录，运行 `CirroPort.exe`。偏好、加密登录信息和续传记录独立保存在程序旁的 `Data` 目录 |
-| macOS Apple 芯片 | `macos-arm64.zip` | 解压后将 `CirroPort.app` 拖入「应用程序」。目标为 macOS 11 及以上，已在 macOS 27.3 上验证启动和指针切换。采用本地临时签名，未经 Apple 公证 |
+| Windows x64 安装版 | [安装包 MSI](https://github.com/yasingf/CirroPort/releases/download/v0.2.10/CirroPort-0.2.10-windows-x64-setup.msi) | 为当前用户安装，从开始菜单启动。沿用以前普通桌面版的资料。可从系统设置卸载，保留设置、登录信息和下载文件 |
+| Windows x64 便携版 | [便携包 ZIP](https://github.com/yasingf/CirroPort/releases/download/v0.2.10/CirroPort-0.2.10-windows-x64-portable.zip) | 解压到可写目录，运行 `CirroPort.exe`。偏好、加密登录信息和续传记录独立保存在程序旁的 `Data` 目录 |
+| macOS Apple 芯片 | [应用 ZIP](https://github.com/yasingf/CirroPort/releases/download/v0.2.10/CirroPort-0.2.10-macos-arm64.zip) | 解压后将 `CirroPort.app` 拖入「应用程序」。目标为 macOS 11 及以上，已在 macOS 27.3 上验证启动和指针切换。采用本地临时签名，未经 Apple 公证 |
 
-Windows 测试包未使用发行证书签名。升级便携版时先退出程序，保留原有 `Data` 目录和下载文件。Windows 登录信息由当前用户加密，换电脑或换用户后请重新登录。请勿分享自己的 `Data` 目录。下载文件仍保存在选择的下载位置。
+三个文件的 [SHA-256 校验值](https://github.com/yasingf/CirroPort/releases/download/v0.2.10/CirroPort-0.2.10-SHA256SUMS.txt) 随版本一起发布。Windows 程序和安装包未使用发行证书签名。
+
+升级便携版时先退出程序，保留原有 `Data` 目录和下载文件。Windows 登录信息由当前用户加密，换电脑或换用户后请重新登录。请勿分享自己的 `Data` 目录。下载文件仍保存在选择的下载位置。
 
 ## 当前可用范围
 
@@ -105,7 +107,7 @@ Office 预览无需安装 Office。仅提取文字，省略原版式、插图和
 安装最新稳定版 Rust 和所在平台的编译工具。Windows 推荐 Visual Studio C++ 生成工具，macOS 使用 Xcode Command Line Tools。Ubuntu 所需的软件包见[构建工作流](.github/workflows/desktop.yml)。
 
 ```sh
-git clone git@github.com:yasingf/CirroPort.git
+git clone https://github.com/yasingf/CirroPort.git
 cd CirroPort
 cargo run --locked -p cirroport -- --demo
 ```
