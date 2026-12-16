@@ -162,7 +162,7 @@ fn recycle(s: &Selection, mut send: impl FnMut(&Path) -> bool) -> String {
 }
 
 #[cfg(windows)]
-fn trash(path: &Path) -> bool {
+pub(super) fn trash(path: &Path) -> bool {
     use windows::{
         core::HSTRING,
         Win32::{System::Com::*, UI::Shell::*},
@@ -196,7 +196,7 @@ fn trash(path: &Path) -> bool {
 }
 
 #[cfg(target_os = "macos")]
-fn trash(path: &Path) -> bool {
+pub(super) fn trash(path: &Path) -> bool {
     unsafe extern "C" {
         fn cp_trash(path: *const std::ffi::c_char) -> bool;
     }
@@ -207,7 +207,7 @@ fn trash(path: &Path) -> bool {
 }
 
 #[cfg(not(any(windows, target_os = "macos")))]
-fn trash(path: &Path) -> bool {
+pub(super) fn trash(path: &Path) -> bool {
     std::process::Command::new("gio")
         .args(["trash", "--"])
         .arg(path)

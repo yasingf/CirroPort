@@ -290,7 +290,7 @@ impl Controller {
     pub(super) fn task_action(self: &Rc<Self>, i: i32) {
         let w = self.window.unwrap();
         let ui = w.global::<Ui>();
-        if ui.get_locked() {
+        if ui.get_locked() || ui.get_modal() != 0 {
             return;
         }
         if !ui.get_demo() && self.queue() == 3 {

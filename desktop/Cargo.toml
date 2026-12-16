@@ -41,6 +41,7 @@ reqwest = { version = "0.11", default-features = false, features = ["rustls-tls"
 ring = "0.17"
 semver = "1"
 tempfile = "3"
+same-file = "1"
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62.2", default-features = false, features = ["std", "System", "UI_Composition_Desktop", "Win32_System_WinRT_Composition", "Data_Pdf", "Storage_Streams", "Graphics_Imaging", "Win32_System_Com", "Win32_UI_Shell"] }

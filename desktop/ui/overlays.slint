@@ -71,6 +71,26 @@ component MenuItem inherits Rectangle {
     if active: Icon { x: parent.width - 26px; source: @image-url("../assets/icons/check.svg"); ink: T.accent; }
     tap := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); if root.action != "" { Ui.command(root.action); } } }
 }
+component KeepFileRow inherits Rectangle {
+    in property <string> label;
+    in property <string> detail;
+    in property <bool> checked;
+    in property <bool> enabled;
+    callback toggled();
+    accessible-role: checkbox;
+    accessible-label: root.label + " " + root.detail;
+    accessible-checked: root.checked;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.toggled(); } }
+    height: 48px; border-radius: T.panel-radius;
+    opacity: root.enabled ? 1 : 0.58;
+    background: tap.has-hover && root.enabled ? T.hover : transparent;
+    Check { x: 14px; checked: root.checked; clicked => { if root.enabled { root.toggled(); } } }
+    Label { x: 40px; text: root.label; font-weight: 550; }
+    Note { x: 208px; width: parent.width - 222px; text: root.detail; horizontal-alignment: right;
+        color: root.checked ? T.secondary : T.danger; }
+    tap := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { root.toggled(); } }
+}
 export component Overlay inherits Rectangle {
     background: Ui.modal != 0 || Ui.overlay == 5 ? #0c1b293f : transparent;
     TouchArea { clicked => { Ui.command("escape"); } }
@@ -142,6 +162,39 @@ export component Overlay inherits Rectangle {
         HorizontalLayout { x: 24px; width: 446px; y: 278px; height: 32px; alignment: end; spacing: 8px;
             Pill { label: "取消"; action: "escape"; }
             Pill { label: Ui.file-busy ? "正在扫描…" : "开始上传"; action: "confirm-upload"; primary: true; enabled: !Ui.file-busy && Ui.upload-summary != "" && Ui.upload-target != ""; }
+        }
+    }
+    if Ui.modal == 10: Card {
+        width: 476px; height: 314px; background: T.float-bg; border-radius: T.panel-radius;
+        drop-shadow-color: #0b1b3030; drop-shadow-offset-y: 8px; drop-shadow-blur: 24px;
+        TouchArea {}
+        Icon { x: 24px; y: 23px; width: 21px; height: 21px; ink: T.accent; source: @image-url("../assets/icons/download.svg"); }
+        Label { x: 53px; y: 19px; height: 28px; text: "取消下载？"; font-size: 16px; font-weight: 700; }
+        Label { x: 24px; y: 53px; width: parent.width - 48px; height: 21px; text: Ui.cancel-name; font-weight: 600; }
+        Note { x: 24px; y: 75px; width: parent.width - 48px; height: 34px; wrap: char-wrap;
+            text: Ui.cancel-checking ? "正在检查本机文件…" : Ui.cancel-path; }
+        Card {
+            x: 24px; y: 119px; width: parent.width - 48px; height: 97px;
+            KeepFileRow {
+                x: 0; y: 0; width: parent.width; label: "保留已下载的部分";
+                checked: Ui.keep-download; enabled: Ui.has-part && !Ui.file-busy;
+                detail: Ui.cancel-checking ? "" : !Ui.has-part ? "暂无可操作的临时文件" : Ui.keep-download ? "保留 .downloading 文件" : "删除临时文件";
+                toggled => { Ui.keep-download = !Ui.keep-download; }
+            }
+            Line { x: 14px; width: parent.width - 28px; y: 48px; }
+            KeepFileRow {
+                x: 0; y: 49px; width: parent.width; label: "保留原有同名文件";
+                checked: Ui.keep-original; enabled: Ui.original-size != "" && !Ui.file-busy;
+                detail: Ui.cancel-checking ? "" : Ui.original-size == "" ? "暂无可操作的同名文件" : Ui.keep-original ? Ui.original-size : "移入回收站 · " + Ui.original-size;
+                toggled => { Ui.keep-original = !Ui.keep-original; }
+            }
+        }
+        Note { x: 24px; width: parent.width - 48px; y: 220px; height: 30px;
+            color: Ui.keep-original ? T.secondary : T.danger;
+            text: !Ui.keep-original ? "原文件将移入回收站，若系统提示永久删除，请取消。" : "取消后将清除续传记录。若要稍后继续，请改用「暂停」。"; }
+        HorizontalLayout { x: 24px; width: parent.width - 48px; y: 258px; height: 32px; spacing: 8px; alignment: end;
+            Pill { label: "返回"; action: "escape"; enabled: !Ui.file-busy; }
+            Pill { label: Ui.file-busy ? "正在取消…" : "确认取消"; danger: true; action: "confirm-download-cancel"; enabled: !Ui.cancel-checking && !Ui.file-busy; }
         }
     }
     if Ui.modal == 9: Card {

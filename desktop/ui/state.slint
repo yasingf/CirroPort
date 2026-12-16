@@ -101,6 +101,13 @@ export global Ui {
     in-out property <bool> connected;
     in-out property <[Job]> jobs;
     in-out property <string> download-count;
+    in-out property <string> cancel-name;
+    in-out property <string> cancel-path;
+    in-out property <bool> keep-download;
+    in-out property <bool> keep-original;
+    in-out property <bool> cancel-checking;
+    in-out property <bool> has-part;
+    in-out property <string> original-size;
     in-out property <string> destination;
     in-out property <int> download-conflict;
     in-out property <int> running-downloads;
@@ -143,6 +150,7 @@ export global Ui {
     callback select(int, bool, bool, bool);
     callback activate(int);
     callback job-action(int);
+    callback cancel-download(int);
     callback choose-account(int);
     callback step(int, int);
     callback toggle(int);

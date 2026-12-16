@@ -439,7 +439,27 @@ mod tests {
             std::fs::read_to_string(root.path().join("file5")).unwrap(),
             "other content"
         );
+        for i in 0..2 {
+            let path = root.path().join(format!("file{}", i + 1));
+            assert!(engine.cancel_session_download(&ids[i], &path).await.unwrap());
+        }
+        let queued = engine
+            .create_task_with_dir(6, "/file6".into(), "file6".into(), 4096, root.path(), None)
+            .await
+            .unwrap();
+        assert!(engine
+            .cancel_session_download(&queued, &root.path().join("file6"))
+            .await
+            .unwrap());
         second.close_downloads(false).await;
+        drop(engine);
+        drop(second);
+        let third = open();
+        third.restore_downloads(opts(), false).await.unwrap();
+        let engine = third.downloads().unwrap();
+        assert_eq!(engine.get_all_tasks().await.len(), 1);
+        assert!(engine.get_task(&ids[2]).await.is_some());
+        third.close_downloads(false).await;
     }
 
     #[tokio::test]

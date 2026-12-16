@@ -7,12 +7,19 @@ use tokio::time::{sleep, timeout, Duration};
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn desktop_exit_and_cold_resume() {
-    timeout(Duration::from_secs(25), round_trip())
+    timeout(Duration::from_secs(25), round_trip(false))
         .await
         .unwrap();
 }
 
-async fn round_trip() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn desktop_cancel_live_download_stops_writes_and_forgets_resume() {
+    timeout(Duration::from_secs(25), round_trip(true))
+        .await
+        .unwrap();
+}
+
+async fn round_trip(cancel: bool) {
     let dir = tempfile::tempdir().unwrap();
     let wal = dir.path().join("journal");
     let target = dir.path().join("test.bin");
@@ -87,6 +94,28 @@ async fn round_trip() {
     while first.get_task(&id).await.unwrap().downloaded_size < 256 * 1024 {
         sleep(Duration::from_millis(5)).await;
     }
+    if cancel {
+        let part = crate::downloader::engine::build_download_temp_path(&target, &id);
+        let legacy = crate::downloader::engine::build_legacy_download_temp_path(&target);
+        std::fs::write(&target, "original").unwrap();
+        std::fs::write(&legacy, "unrelated").unwrap();
+        assert!(!first.cancel_session_download(&id, &legacy).await.unwrap());
+        assert!(first.cancel_session_download(&id, &target).await.unwrap());
+        assert!(first.get_task(&id).await.is_none());
+        assert!(!first.cancel_session_download(&id, &target).await.unwrap());
+        let stopped = std::fs::read(&part).unwrap();
+        sleep(Duration::from_millis(100)).await;
+        first.close_session(false).await;
+        assert_eq!(std::fs::read(part).unwrap(), stopped);
+        assert_eq!(std::fs::read(target).unwrap(), b"original");
+        assert_eq!(std::fs::read(legacy).unwrap(), b"unrelated");
+        assert!(scan_session_downloads(&wal, owner)
+            .unwrap()
+            .download_tasks
+            .is_empty());
+        server.abort();
+        return;
+    }
     first.close_session(false).await;
     drop(first);
     assert!(!target.exists());
@@ -117,6 +146,7 @@ async fn round_trip() {
         assert_ne!(task.status, TaskStatus::Failed);
         sleep(Duration::from_millis(20)).await;
     }
+    assert!(!second.cancel_session_download(&id, &target).await.unwrap());
     second.close_session(false).await;
     assert_eq!(std::fs::read(target).unwrap().as_slice(), file.as_slice());
     assert!(scan_session_downloads(&wal, owner)

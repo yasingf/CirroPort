@@ -29,6 +29,8 @@ impl Controller {
         let c = self.clone();
         ui.on_job_action(move |idx| c.task_action(idx));
         let c = self.clone();
+        ui.on_cancel_download(move |idx| c.ask_download_cancel(idx));
+        let c = self.clone();
         ui.on_choose_account(move |idx| {
             if c.window.unwrap().global::<Ui>().get_modal() == 0
                 && idx >= 0
@@ -84,7 +86,7 @@ impl Controller {
         if ui.get_locked()
             || ui.get_share_busy()
             || ui.get_file_busy()
-            || matches!(ui.get_modal(), 4 | 8 | 9)
+            || matches!(ui.get_modal(), 4 | 8 | 9 | 10)
             || !(0..=10).contains(&id)
         {
             return;
@@ -372,7 +374,7 @@ impl Controller {
         if ui.get_locked() && key != "unlock" {
             return;
         }
-        if ui.get_share_busy() || (ui.get_file_busy() && ui.get_modal() == 4) {
+        if ui.get_share_busy() || (ui.get_file_busy() && matches!(ui.get_modal(), 4 | 10)) {
             return;
         }
         match ui.get_modal() {
@@ -385,6 +387,7 @@ impl Controller {
                 return
             }
             9 if !matches!(key, "escape" | "get-update") => return,
+            10 if !matches!(key, "escape" | "confirm-download-cancel") => return,
             _ => {}
         }
         if key == "escape" {
@@ -392,6 +395,7 @@ impl Controller {
                 ui.set_overlay(0);
             } else if ui.get_modal() != 0 {
                 self.deletion.take();
+                self.download_cancel.take();
                 self.upload.take();
                 ui.set_file_busy(false);
                 if ui.get_modal() == 9 {
@@ -558,6 +562,7 @@ impl Controller {
             "share" | "random-code" | "create-link" => self.share(key),
             "delete" => self.ask_delete(),
             "confirm-delete" => self.confirm_delete(),
+            "confirm-download-cancel" if ui.get_modal() == 10 => self.confirm_download_cancel(),
             "upload" if !ui.get_demo() => self.ask_upload(),
             "pick-upload" | "pick-upload-folder" if ui.get_modal() == 8 => {
                 self.pick_upload(key == "pick-upload-folder")

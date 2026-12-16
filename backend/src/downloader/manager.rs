@@ -146,6 +146,11 @@ fn task_output_completed(task: &DownloadTask) -> bool {
     task.status == TaskStatus::Completed || task.decrypt_committed
 }
 
+enum Removal<'a> {
+    Delete { delete_file: bool },
+    Cancel { target: &'a std::path::Path },
+}
+
 /// 🔥 自动退回队列请求（scheduler → manager 消息）
 ///
 /// scheduler 不能直接调 `manager.auto_requeue_task`（manager 在 scheduler
@@ -5524,19 +5529,51 @@ impl DownloadManager {
         info!("任务 {} 已触发取消令牌", task_id);
     }
 
+    /// Only the current session's unfinished task is eligible. Check status and
+    /// claim deletion under the same lock used by the final output rename.
+    /// The desktop handles both files separately after all writers have stopped.
+    pub async fn cancel_session_download(
+        &self,
+        task_id: &str,
+        target: &std::path::Path,
+    ) -> Result<bool> {
+        self.remove_task(task_id, Removal::Cancel { target }).await
+    }
+
     pub async fn delete_task(&self, task_id: &str, delete_file: bool) -> Result<()> {
+        self.remove_task(task_id, Removal::Delete { delete_file })
+            .await
+            .map(|_| ())
+    }
+
+    async fn remove_task(&self, task_id: &str, removal: Removal<'_>) -> Result<bool> {
+        let cancel = matches!(removal, Removal::Cancel { .. });
         // 🔥 在删除前获取 group_id、is_backup 和活跃状态（用于事件通知和计数）
         // 同时取真实 owner_uid（共享 manager 下 self.owner_uid 不可靠）
         let (group_id, is_backup, was_active, task_owner_uid_raw) = {
             let tasks = self.tasks.read().await;
             if let Some(task_arc) = tasks.get(task_id) {
                 let mut t = task_arc.lock().await;
+                if let Removal::Cancel { target } = removal {
+                    if t.owner_uid != self.owner_uid
+                        || t.is_backup
+                        || t.local_path != target
+                        || t.deletion_token.is_cancelled()
+                        || task_output_completed(&t)
+                        || t.status == TaskStatus::Decrypting
+                        || (t.output_finalized && t.status != TaskStatus::Failed)
+                    {
+                        return Ok(false);
+                    }
+                }
                 t.request_delete();
                 let active = matches!(
                     t.status,
                     TaskStatus::Pending | TaskStatus::Downloading | TaskStatus::Decrypting
                 );
                 (t.group_id.clone(), t.is_backup, active, t.owner_uid.raw())
+            } else if cancel {
+                return Ok(false);
             } else {
                 // 任务不在内存，尝试从持久化管理器读取
                 if let Some(ref pm) = self.persistence_manager {
@@ -5652,15 +5689,15 @@ impl DownloadManager {
         // 任务已移出任务表：文件删除失败也要继续清理持久化、发删除事件，
         // 否则重启后任务会从 WAL/元数据复活，前端与备份状态机也会失步。错误留到最后返回。
         let mut file_cleanup_result = Ok(());
-        if let Some(path) = local_path {
+        if let (Some(path), Removal::Delete { delete_file }) = (&local_path, &removal) {
             let has_resume_progress =
                 has_resume_progress || self.has_persisted_progress(task_id).await;
             file_cleanup_result = cleanup_deleted_task_files(
                 task_id,
-                &path,
+                path,
                 status_completed,
                 has_resume_progress,
-                delete_file,
+                *delete_file,
                 owns_intermediate,
             )
             .await;
@@ -5673,6 +5710,9 @@ impl DownloadManager {
         if let Some(ref pm) = self.persistence_manager {
             if let Err(e) = pm.lock().await.on_task_deleted(task_id) {
                 warn!("清理任务持久化文件失败: {}", e);
+                if cancel {
+                    file_cleanup_result = Err(e.into());
+                }
             }
         }
 
@@ -5714,7 +5754,8 @@ impl DownloadManager {
         // 尝试启动等待队列中的任务
         self.try_start_waiting_tasks().await;
 
-        file_cleanup_result.context("任务已删除，但本地文件删除失败")
+        file_cleanup_result.context("任务已移除，但本地文件或记录未完全清理")?;
+        Ok(true)
     }
 
     /// 批量删除下载任务（用于自动备份取消等场景）

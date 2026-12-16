@@ -255,6 +255,35 @@ fn headless_window_routes_navigation_and_clears_the_list_on_sign_out() {
         win.dispatch_event(WindowEvent::KeyPressed { text: text.into() });
         win.dispatch_event(WindowEvent::KeyReleased { text: text.into() });
     };
+    // Exercise the two independent checkboxes and the actual cancel pill.
+    ui.invoke_navigate(4);
+    let count = ui.get_jobs().row_count();
+    ui.invoke_cancel_download(2); // completed demo item
+    assert_eq!(ui.get_modal(), 0);
+    click(1103., 272.);
+    assert_eq!(ui.get_modal(), 10);
+    assert_eq!(ui.get_cancel_name(), download);
+    assert!(ui.get_keep_download() && ui.get_keep_original());
+    click(402., 321.);
+    assert!(!ui.get_keep_download() && ui.get_keep_original());
+    click(480., 370.);
+    assert!(!ui.get_keep_download() && !ui.get_keep_original());
+    ui.invoke_navigate(5);
+    assert_eq!(ui.get_page(), 4);
+    ui.invoke_command("escape".into());
+    assert_eq!(ui.get_jobs().row_count(), count);
+    ui.invoke_cancel_download(1);
+    assert!(ui.get_keep_download() && ui.get_keep_original());
+    let removed = ui.get_cancel_name();
+    click(762., 452.);
+    assert_eq!(ui.get_modal(), 0);
+    assert_eq!(ui.get_jobs().row_count(), count - 1);
+    assert!(!ui.get_jobs().iter().any(|j| j.name == removed));
+    ui.invoke_navigate(5);
+    ui.invoke_cancel_download(0);
+    assert_eq!(ui.get_modal(), 0);
+    ui.invoke_navigate(7);
+    ui.set_settings(4);
     assert_eq!(ui.get_steps().row_data(4), Some(30));
     click(1069., 292.);
     type_char("4");
@@ -404,4 +433,100 @@ fn headless_window_routes_navigation_and_clears_the_list_on_sign_out() {
     }
     controller.select(None);
     assert_eq!(ui.get_thumb().size().width, 0);
+    check_paused_download_cancel(&controller, &window, &runtime);
+}
+
+// Exercise the complete desktop path with a restored partial download and an
+// existing file at the destination. Never consult the user's vault or network.
+fn check_paused_download_cancel(
+    controller: &Rc<Controller>,
+    window: &Shell,
+    runtime: &tokio::runtime::Runtime,
+) {
+    use cirroport_baidu::{BaiduDrive, DownloadOptions, UserAuth};
+    use cirroport_engine::{
+        downloader::{engine::build_download_temp_path, DownloadConflictStrategy},
+        persistence::{scan_all_metadata, PersistenceManager},
+    };
+    let ui = window.global::<Ui>();
+    let tmp = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
+    let journal = tmp.path().join("1001");
+    let target = tmp.path().join("sample.txt");
+    let id = "480c47ad-2628-430c-9775-a61402bd5475";
+    let part = build_download_temp_path(&target, id);
+    let mut account = session::Account::offline_fixture();
+    account.drive = Arc::new(
+        BaiduDrive::from_session(UserAuth::new(1001, "test".into(), "offline".into()))
+            .unwrap()
+            .with_download_store(tmp.path().to_path_buf()),
+    );
+    runtime.block_on(async {
+        let mut pm = PersistenceManager::for_downloads(journal.clone(), 1001).unwrap();
+        pm.register_download_task(
+            id.into(),
+            1,
+            "/sample.txt".into(),
+            target.clone(),
+            4096,
+            1024,
+            4,
+            None,
+            None,
+            None,
+            false,
+            None,
+            None,
+            None,
+            None,
+            Some(1001),
+        )
+        .unwrap();
+        pm.on_chunk_completed(id, 0);
+        pm.shutdown().await;
+        std::fs::write(&part, [1; 4096]).unwrap();
+        let options = DownloadOptions {
+            destination: tmp.path().to_owned(),
+            conflict: DownloadConflictStrategy::AutoRename,
+            concurrent: 1,
+            threads: 1,
+            retries: 1,
+        };
+        account
+            .drive
+            .restore_downloads(options, false)
+            .await
+            .unwrap();
+    });
+    std::fs::write(&target, b"original").unwrap();
+    ui.invoke_navigate(4);
+    controller.accounts.borrow_mut().push(account);
+    controller.reset_tasks();
+    let wait_for = |ready: &dyn Fn() -> bool| {
+        for _ in 0..100 {
+            if ready() {
+                return;
+            }
+            slint::run_event_loop_until_quit().unwrap();
+        }
+        panic!("download dialog timed out");
+    };
+    wait_for(&|| ui.get_jobs().row_count() == 1);
+    let row = ui.get_jobs().row_data(0).unwrap();
+    assert_eq!(row.state, "paused");
+    ui.invoke_cancel_download(row.row_id);
+    ui.invoke_command("escape".into());
+    ui.invoke_cancel_download(row.row_id);
+    wait_for(&|| !ui.get_cancel_checking());
+    assert_eq!(ui.get_modal(), 10);
+    assert!(ui.get_has_part() && ui.get_keep_download());
+    assert_eq!(ui.get_original_size(), "8 B");
+    assert!(ui.get_keep_original());
+    ui.set_keep_download(false);
+    ui.invoke_command("confirm-download-cancel".into());
+    wait_for(&|| ui.get_modal() == 0 && ui.get_jobs().row_count() == 0);
+    assert_eq!(std::fs::read(&target).unwrap(), b"original");
+    assert!(!part.exists());
+    let account = controller.accounts.borrow_mut().pop().unwrap();
+    runtime.block_on(account.drive.close_downloads(false));
+    assert!(scan_all_metadata(&journal).unwrap().is_empty());
 }

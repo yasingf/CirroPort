@@ -1,6 +1,7 @@
 //! Native entry point. Slint owns the main thread; network tasks run on Tokio.
 
 mod actions;
+mod cancel_download;
 mod delete;
 mod download;
 #[cfg(windows)]
@@ -98,6 +99,7 @@ pub fn run(drive: Option<Arc<dyn Drive>>) -> Result<(), Box<dyn std::error::Erro
     let result = window.run();
     controller.reader.stop(&window);
     controller.cancel();
+    controller.finish_download_cancel();
     for account in controller.accounts.borrow().iter() {
         controller.stop_transfers(account, false);
     }
@@ -118,6 +120,7 @@ struct Controller {
     running: RefCell<Option<AbortHandle>>,
     selected: RefCell<HashSet<String>>,
     deletion: RefCell<Option<delete::Selection>>,
+    download_cancel: RefCell<Option<cancel_download::Pending>>,
     upload: RefCell<Option<upload::Pending>>,
     updater: update::Updater,
     anchor: Cell<Option<usize>>,
@@ -151,6 +154,7 @@ impl Controller {
             running: RefCell::default(),
             selected: Default::default(),
             deletion: Default::default(),
+            download_cancel: Default::default(),
             upload: Default::default(),
             updater: Default::default(),
             anchor: Default::default(),

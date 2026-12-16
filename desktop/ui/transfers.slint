@@ -56,17 +56,22 @@ export component Transfers inherits Rectangle {
         for offset in self.visible-count: Card {
             property <int> i: parent.first + offset;
             property <Job> item: Ui.jobs[i];
+            property <bool> can-cancel: !root.uploads && (item.state == "download" || item.state == "waiting" || item.state == "paused" || item.state == "failed");
+            property <length> actions-width: can-cancel ? 154px : 104px;
+            property <length> text-width: max(0px, self.width - self.actions-width - 76px);
             x: 0px; y: i*94px; height: 84px; width: root.width - 40px;
             Icon {
                 x: 18px; width: 24px; height: 24px;
                 ink: item.state == "failed" ? T.danger : item.state == "paused" ? T.secondary : item.state == "done" ? T.deep : T.accent;
                 source: item.state == "failed" ? @image-url("../assets/icons/fail.svg") : item.state == "paused" ? @image-url("../assets/icons/pause.svg") : item.state == "done" ? @image-url("../assets/icons/done.svg") : item.state == "upload" ? @image-url("../assets/icons/upload.svg") : item.state == "share" ? @image-url("../assets/icons/share.svg") : @image-url("../assets/icons/download.svg");
             }
-            Label { x: 57px; width: parent.width - 172px; y: 14px; height: 22px; text: item.name; font-weight: 650; }
-            Note { x: 57px; width: parent.width - 175px; y: 38px; height: 19px; text: item.caption + "  ·  " + item.detail; }
-            if item.state != "share": Meter { x: 57px; y: 64px; width: parent.width - 180px; amount: item.amount; }
-            Pill { x: parent.width - 104px; width: 84px; label: item.action; enabled: item.state != "done" && item.state != "decrypt"; active: item.state == "paused";
+            Label { x: 57px; width: text-width; y: 14px; height: 22px; text: item.name; font-weight: 650; }
+            Note { x: 57px; width: text-width; y: 38px; height: 19px; text: item.caption + "  ·  " + item.detail; }
+            if item.state != "share": Meter { x: 57px; y: 64px; width: text-width; amount: item.amount; }
+            Pill { x: parent.width - actions-width; width: can-cancel ? 63px : 84px; label: item.action; enabled: item.state != "done" && item.state != "decrypt"; active: item.state == "paused";
                 clicked => { Ui.job-action(item.row-id); } }
+            if can-cancel: Pill { x: parent.width - 83px; width: 63px; label: "取消";
+                clicked => { Ui.cancel-download(item.row-id); } }
         }
     }
     if Ui.jobs.length == 0: Label { horizontal-alignment: center; text: Ui.query != "" ? "没有匹配的任务" : root.uploads && Ui.queue == 2 ? "暂无分享链接" : Ui.upload-preparing && root.uploads && !root.links ? "正在准备上传…" : Ui.preparing && !root.uploads ? "正在准备下载…" : "暂无任务"; color: T.secondary; }
