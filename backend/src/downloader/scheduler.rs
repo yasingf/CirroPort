@@ -1812,7 +1812,7 @@ impl ChunkScheduler {
             let mut retain_in_session = false;
             if let Some(ref pm) = task_info.persistence_manager {
                 let pm = pm.lock().await;
-                retain_in_session = pm.downloads_only();
+                retain_in_session = pm.session_only();
                 if let Err(e) = pm.on_task_completed(task_id) {
                     error!("更新下载完成记录失败: {}", e);
                 } else if !retain_in_session {

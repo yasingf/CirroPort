@@ -101,6 +101,41 @@ impl TaskType {
     }
 }
 
+/// Desktop upload choices must survive a restart independently of new defaults.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UploadResume {
+    pub modified: std::time::SystemTime,
+    pub resolved: PathBuf,
+    pub conflict: crate::uploader::UploadConflictStrategy,
+    pub skip_rapid: bool,
+}
+
+impl UploadResume {
+    pub fn matches(&self, path: &std::path::Path, size: u64) -> bool {
+        if !path.is_absolute()
+            || path
+                .extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("dpapi"))
+        {
+            return false;
+        }
+        let Ok(meta) = path.symlink_metadata() else {
+            return false;
+        };
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::MetadataExt;
+            if meta.file_attributes() & 0x400 != 0 {
+                return false;
+            }
+        }
+        meta.is_file()
+            && meta.len() == size
+            && meta.modified().ok() == Some(self.modified)
+            && path.canonicalize().is_ok_and(|p| p == self.resolved)
+    }
+}
+
 /// 任务元数据
 ///
 /// 保存任务的基本信息，用于恢复时重建任务
@@ -164,6 +199,9 @@ pub struct TaskMetadata {
     /// 上传 ID 创建时间（用于判断是否过期）
     #[serde(skip_serializing_if = "Option::is_none")]
     pub upload_id_created_at: Option<DateTime<Utc>>,
+
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upload_resume: Option<UploadResume>,
 
     // === 转存任务字段 ===
     /// 分享链接
@@ -340,6 +378,7 @@ impl TaskMetadata {
             target_path: None,
             upload_id: None,
             upload_id_created_at: None,
+            upload_resume: None,
             share_link: None,
             share_pwd: None,
             transfer_target_path: None,
@@ -414,6 +453,7 @@ impl TaskMetadata {
             target_path: None,
             upload_id: None,
             upload_id_created_at: None,
+            upload_resume: None,
             share_link: None,
             share_pwd: None,
             transfer_target_path: None,
@@ -484,6 +524,7 @@ impl TaskMetadata {
             target_path: Some(target_path),
             upload_id: None,
             upload_id_created_at: None,
+            upload_resume: None,
             share_link: None,
             share_pwd: None,
             transfer_target_path: None,
@@ -556,6 +597,7 @@ impl TaskMetadata {
             target_path: Some(target_path),
             upload_id: None,
             upload_id_created_at: None,
+            upload_resume: None,
             share_link: None,
             share_pwd: None,
             transfer_target_path: None,
@@ -622,6 +664,7 @@ impl TaskMetadata {
             target_path: None,
             upload_id: None,
             upload_id_created_at: None,
+            upload_resume: None,
             share_link: Some(share_link),
             share_pwd,
             transfer_target_path: Some(target_path),

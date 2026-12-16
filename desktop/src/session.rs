@@ -100,7 +100,7 @@ impl Controller {
         self.active.set(active);
         self.account_list();
         for index in 0..count {
-            self.restore_downloads(index, true);
+            self.restore_transfers(index, true);
         }
         true
     }
@@ -307,7 +307,7 @@ impl Controller {
                 }
                 let mut accounts = self.accounts.borrow_mut();
                 if !accounts.is_empty() {
-                    self.stop_downloads(&accounts.remove(self.active.get()), true);
+                    self.stop_transfers(&accounts.remove(self.active.get()), true);
                 }
                 drop(accounts);
                 self.active.set(0);
@@ -415,13 +415,13 @@ impl Controller {
                         let mut accounts = c.accounts.borrow_mut();
                         if let Some(index) = accounts.iter().position(|old| old.uid == account.uid)
                         {
-                            c.stop_downloads(&accounts.remove(index), false);
+                            c.stop_transfers(&accounts.remove(index), false);
                         }
                         c.active.set(accounts.len());
                         accounts.push(account);
                         drop(accounts);
                         c.remember_accounts();
-                        c.restore_downloads(c.active.get(), false);
+                        c.restore_transfers(c.active.get(), false);
                         c.account_list();
                         c.end_login();
                         c.reset_tasks();

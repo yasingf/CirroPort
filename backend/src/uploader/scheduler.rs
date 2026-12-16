@@ -626,7 +626,13 @@ impl UploadChunkScheduler {
                     // 检查任务是否被取消
                     if task_info.cancellation_token.is_cancelled() {
                         info!("上传任务 {} 已被取消，从调度器移除", task_id);
-                        active_tasks.write().await.remove(task_id);
+                        let mut queued = active_tasks.write().await;
+                        if queued
+                            .get(task_id)
+                            .is_some_and(|q| q.cancellation_token.is_cancelled())
+                        {
+                            queued.remove(task_id);
+                        }
                         consecutive_empty_rounds += 1;
                         if consecutive_empty_rounds >= task_count {
                             break;
@@ -1082,6 +1088,9 @@ impl UploadChunkScheduler {
             info!("[上传线程{}] 分片 #{} 释放线程资源", slot_id, chunk_index);
 
             // 处理上传结果
+            if result.is_ok() && task_info.cancellation_token.is_cancelled() {
+                return;
+            }
             if let Err(e) = result {
                 if task_info.cancellation_token.is_cancelled() {
                     info!(
@@ -1469,16 +1478,19 @@ impl UploadChunkScheduler {
             // 上传分片
             let start_time = std::time::Instant::now();
             let client_snapshot = task_info.client.read().unwrap().clone();
-            match client_snapshot
-                .upload_chunk(
-                    &task_info.remote_path,
-                    &task_info.upload_id,
-                    chunk.index,
-                    chunk_data.clone(),
-                    Some(&server),
-                )
-                .await
-            {
+            let upload = client_snapshot.upload_chunk(
+                &task_info.remote_path,
+                &task_info.upload_id,
+                chunk.index,
+                chunk_data.clone(),
+                Some(&server),
+            );
+            let result = tokio::select! {
+                biased;
+                _ = task_info.cancellation_token.cancelled() => anyhow::bail!("上传已取消"),
+                result = upload => result,
+            };
+            match result {
                 Ok(response) => {
                     // 记录速度
                     let elapsed_ms = start_time.elapsed().as_millis() as u64;

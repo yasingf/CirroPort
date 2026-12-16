@@ -130,10 +130,17 @@ pub fn scan_recoverable_tasks(wal_dir: &Path) -> std::io::Result<RecoveryScanRes
 /// Desktop queues have a dedicated per-account journal. Pending placeholders
 /// and files waiting for their final rename are both recoverable.
 pub fn scan_session_downloads(wal_dir: &Path, uid: u64) -> std::io::Result<RecoveryScanResult> {
-    scan_tasks(wal_dir, Some(uid))
+    scan_tasks(wal_dir, Some((uid, TaskType::Download)))
 }
 
-fn scan_tasks(wal_dir: &Path, session: Option<u64>) -> std::io::Result<RecoveryScanResult> {
+pub fn scan_session_uploads(wal_dir: &Path, uid: u64) -> std::io::Result<RecoveryScanResult> {
+    scan_tasks(wal_dir, Some((uid, TaskType::Upload)))
+}
+
+fn scan_tasks(
+    wal_dir: &Path,
+    session: Option<(u64, TaskType)>,
+) -> std::io::Result<RecoveryScanResult> {
     let mut result = RecoveryScanResult::default();
 
     // 扫描所有元数据文件
@@ -147,9 +154,9 @@ fn scan_tasks(wal_dir: &Path, session: Option<u64>) -> std::io::Result<RecoveryS
     info!("找到 {} 个元数据文件，开始解析", metadata_list.len());
 
     for metadata in metadata_list {
-        if let Some(uid) = session {
+        if let Some((uid, kind)) = session {
             if metadata.owner_uid != Some(uid)
-                || metadata.task_type != TaskType::Download
+                || metadata.task_type != kind
                 || metadata.is_backup
                 || metadata.status == Some(TaskPersistenceStatus::Completed)
                 || uuid::Uuid::parse_str(&metadata.task_id).is_err()
@@ -159,6 +166,25 @@ fn scan_tasks(wal_dir: &Path, session: Option<u64>) -> std::io::Result<RecoveryS
             let length = metadata.file_size.unwrap_or_default();
             let chunk = metadata.chunk_size.unwrap_or_default();
             let count = metadata.total_chunks.unwrap_or_default();
+            if kind == TaskType::Upload
+                && (metadata.upload_resume.is_none()
+                    || metadata.encrypt_enabled
+                    || metadata.is_encrypted
+                    || count > 65536
+                    || (chunk == 0 && length != 0)
+                    || !matches!(
+                        metadata.status,
+                        Some(
+                            TaskPersistenceStatus::Paused
+                                | TaskPersistenceStatus::Pending
+                                | TaskPersistenceStatus::Failed
+                                | TaskPersistenceStatus::Uploading
+                        )
+                    ))
+            {
+                result.invalid_tasks.push(metadata.task_id);
+                continue;
+            }
             if count > 8_388_608
                 || (chunk == 0 && count != 0)
                 || (chunk > 0 && length.div_ceil(chunk) != count as u64)
@@ -194,14 +220,26 @@ fn scan_tasks(wal_dir: &Path, session: Option<u64>) -> std::io::Result<RecoveryS
         };
         let mut partial_progress: HashMap<usize, u64> = HashMap::new();
 
-        if session.is_some() && records.iter().any(|r| {
-            let chunk = metadata.chunk_size.unwrap_or_default();
-            r.chunk_index >= total_chunks
-                || r.bytes_downloaded.is_some_and(|n| {
-                    n > chunk.min(metadata.file_size.unwrap_or_default()
-                        .saturating_sub(chunk * r.chunk_index as u64))
-                })
-        }) {
+        if session.is_some()
+            && records.iter().any(|r| {
+                let chunk = metadata.chunk_size.unwrap_or_default();
+                r.chunk_index >= total_chunks
+                    || (metadata.task_type == TaskType::Upload
+                        && (r.is_partial()
+                            || !metadata.upload_id.as_ref().is_some_and(|s| !s.is_empty())
+                            || !r.md5.as_ref().is_some_and(|h| {
+                                h.len() == 32 && h.bytes().all(|c| c.is_ascii_hexdigit())
+                            })))
+                    || r.bytes_downloaded.is_some_and(|n| {
+                        n > chunk.min(
+                            metadata
+                                .file_size
+                                .unwrap_or_default()
+                                .saturating_sub(chunk * r.chunk_index as u64),
+                        )
+                    })
+            })
+        {
             result.invalid_tasks.push(task_id.clone());
             continue;
         }
@@ -234,8 +272,13 @@ fn scan_tasks(wal_dir: &Path, session: Option<u64>) -> std::io::Result<RecoveryS
         };
 
         // 检查是否已完成所有分片
-        if session.is_some() {
-            result.download_tasks.push(recovered);
+        if let Some((_, kind)) = session {
+            // Even a fully acknowledged upload still needs the server-side merge.
+            if kind == TaskType::Upload {
+                result.upload_tasks.push(recovered);
+            } else {
+                result.download_tasks.push(recovered);
+            }
             continue;
         }
         if recovered.is_all_completed() {
@@ -820,6 +863,8 @@ impl DownloadRecoveryInfo {
 /// 用于 UploadManager 从恢复信息创建任务
 #[derive(Debug, Clone)]
 pub struct UploadRecoveryInfo {
+    pub resume: Option<super::types::UploadResume>,
+    pub failed: bool,
     /// 任务 ID
     pub task_id: String,
     /// 🔥 多账号归属 UID：来自 metadata，
@@ -863,6 +908,8 @@ impl UploadRecoveryInfo {
         let metadata = &recovered.metadata;
 
         Some(Self {
+            resume: metadata.upload_resume.clone(),
+            failed: metadata.status == Some(TaskPersistenceStatus::Failed),
             task_id: metadata.task_id.clone(),
             // 🔥 透传 owner_uid
             owner_uid: metadata.owner_uid,
@@ -902,26 +949,13 @@ impl UploadRecoveryInfo {
 
     /// 计算已上传的字节数
     pub fn uploaded_bytes(&self) -> u64 {
-        let completed_count = self.completed_count();
-        if completed_count == 0 {
-            return 0;
-        }
-
-        // 完整分片的字节数
-        let full_chunks = completed_count.saturating_sub(1);
-        let full_size = (full_chunks as u64) * self.chunk_size;
-
-        // 检查最后一个分片是否完成
-        let last_chunk_index = self.total_chunks.saturating_sub(1);
-        let last_chunk_size = if self.completed_chunks.contains(last_chunk_index) {
-            // 最后一个分片的大小可能小于 chunk_size
-            self.file_size
-                .saturating_sub(last_chunk_index as u64 * self.chunk_size)
-        } else {
-            0
-        };
-
-        full_size + last_chunk_size
+        self.completed_chunks
+            .iter()
+            .map(|i| {
+                let offset = (i as u64).saturating_mul(self.chunk_size);
+                self.file_size.saturating_sub(offset).min(self.chunk_size)
+            })
+            .sum()
     }
 }
 

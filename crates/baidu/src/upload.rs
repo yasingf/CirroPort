@@ -9,6 +9,7 @@ use cirroport_engine::{
     downloader::budget_scheduler::{
         BudgetScheduler, BudgetSchedulerConfig, RequestedSource, VipType,
     },
+    persistence::{recovery::scan_session_uploads, TaskPersistenceStatus, UploadRecoveryInfo},
     uploader::{UploadConflictStrategy, UploadManager},
 };
 use std::{collections::HashSet, fs, path::PathBuf, sync::Arc, time::SystemTime};
@@ -147,11 +148,14 @@ impl BaiduDrive {
         self.uploads.get().cloned()
     }
 
-    async fn prepare_uploads(&self, opts: &UploadOptions) -> Arc<UploadManager> {
+    async fn prepare_uploads(
+        &self,
+        opts: &UploadOptions,
+    ) -> Result<Arc<UploadManager>, &'static str> {
         let user = self.session();
         let manager = self
             .uploads
-            .get_or_init(|| async {
+            .get_or_try_init(|| async {
                 let budget = BudgetScheduler::new(BudgetSchedulerConfig::default());
                 budget
                     .add_account(
@@ -168,19 +172,81 @@ impl BaiduDrive {
                     skip_rapid_upload: !opts.rapid,
                     ..Default::default()
                 };
-                Arc::new(UploadManager::new_for_account(
+                UploadManager::for_session(
                     (*self.client).clone(),
                     user,
                     &config,
                     budget,
-                    &opts.config_dir,
-                ))
+                    &opts.config_dir.join(user.uid.to_string()),
+                )
             })
-            .await;
+            .await
+            .map_err(|_| "无法写入上传记录，请检查目录权限")?;
         manager.update_max_threads(opts.threads);
         manager.update_max_concurrent_tasks(opts.concurrent).await;
         manager.update_max_retries(opts.retries);
-        manager.clone()
+        Ok(manager.clone())
+    }
+
+    pub async fn restore_uploads(
+        &self,
+        opts: UploadOptions,
+        verified: bool,
+    ) -> Result<super::Report, &'static str> {
+        let uid = self.session().uid;
+        let path = opts.config_dir.join(uid.to_string()).join("queue");
+        let mut report = super::Report::default();
+        if !path.is_dir() {
+            return Ok(report);
+        }
+        let scan = tokio::task::spawn_blocking(move || scan_session_uploads(&path, uid))
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .ok_or("无法读取上传记录")?;
+        report.skipped = scan.invalid_tasks.len();
+        if scan.upload_tasks.is_empty() {
+            return Ok(report);
+        }
+        let manager = self.prepare_uploads(&opts).await?;
+        for record in scan.upload_tasks.into_iter().rev() {
+            let active = verified
+                && matches!(
+                    record.metadata.status,
+                    Some(TaskPersistenceStatus::Pending | TaskPersistenceStatus::Uploading)
+                );
+            let Some(info) = UploadRecoveryInfo::from_recovered(&record) else {
+                report.skipped += 1;
+                continue;
+            };
+            if info.target_path == "/"
+                || !valid_folder(&info.target_path)
+                || info
+                    .source_path
+                    .components()
+                    .any(|part| part == std::path::Component::ParentDir)
+                || info
+                    .upload_id
+                    .as_deref()
+                    .is_some_and(|s| s.is_empty() || s.len() > 2048 || s.contains(['\r', '\n']))
+                || manager.has_task_in_memory(&info.task_id)
+            {
+                report.skipped += 1;
+                continue;
+            }
+            match manager.restore_task(info).await {
+                Ok(id) if active => {
+                    if manager.resume_task(&id).await.is_ok() {
+                        report.started += 1;
+                    } else {
+                        report.failed += 1;
+                    }
+                }
+                Ok(_) => (),
+                Err(_) => report.skipped += 1,
+            }
+        }
+        Ok(report)
     }
 
     pub async fn enqueue_uploads(
@@ -225,7 +291,7 @@ impl BaiduDrive {
         if plan.files.is_empty() {
             return Ok((0, 0));
         }
-        let manager = self.prepare_uploads(&opts).await;
+        let manager = self.prepare_uploads(&opts).await?;
         let mut accepted = 0;
         let mut failed = 0;
         for source in plan.files {
@@ -262,13 +328,9 @@ impl BaiduDrive {
         Ok((accepted, failed))
     }
 
-    pub async fn close_uploads(&self) {
+    pub async fn close_uploads(&self, logout: bool) {
         if let Some(manager) = self.uploads() {
-            manager
-                .batch_pause(&manager.get_pausable_task_ids().await)
-                .await;
-            manager.batch_delete(&manager.get_all_task_ids()).await;
-            manager.scheduler().stop();
+            manager.close_session(logout).await;
         }
     }
 }
@@ -276,6 +338,227 @@ impl BaiduDrive {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use cirroport_engine::uploader::UploadTaskStatus;
+    use std::path::Path;
+
+    fn offline(uid: u64) -> BaiduDrive {
+        let user = super::super::UserAuth::new(uid, "fixture".into(), "offline".into());
+        BaiduDrive::from_session(user).unwrap()
+    }
+
+    fn options(root: &Path) -> UploadOptions {
+        UploadOptions {
+            config_dir: root.join("accounts"),
+            threads: 2,
+            concurrent: 1,
+            retries: 1,
+            rapid: false,
+            conflict: UploadConflictStrategy::SmartDedup,
+        }
+    }
+
+    const CHUNK: u64 = 4 * 1024 * 1024;
+    const MD5: &str = "b5cfa9d6c8febd618f91ac2843d50a1d";
+
+    async fn fixture(root: &Path) -> (BaiduDrive, Arc<UploadManager>, String) {
+        let drive = offline(1001);
+        let path = root.join("source.bin");
+        fs::File::create(&path)
+            .unwrap()
+            .set_len(CHUNK * 2 + 43)
+            .unwrap();
+        let manager = drive.prepare_uploads(&options(root)).await.unwrap();
+        let id = manager
+            .create_task_with_owner(
+                path,
+                "/资料/source.bin".into(),
+                false,
+                false,
+                Some(UploadConflictStrategy::AutoRename),
+                Some(false),
+                Uid::new(1001),
+            )
+            .await
+            .unwrap();
+        (drive, manager, id)
+    }
+
+    #[tokio::test]
+    async fn upload_recovers_session_chunks_and_pending_merge_across_restarts() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let (drive, manager, id) = fixture(root).await;
+        let journal = manager.persistence_manager().await.unwrap();
+        {
+            let pm = journal.lock().await;
+            pm.update_upload_id(&id, "test-session".into()).unwrap();
+            pm.on_chunk_completed_with_md5(&id, 0, MD5.into());
+        }
+        drive.close_uploads(false).await;
+        drop((journal, manager, drive));
+        let dir = root.join("accounts/1001/queue");
+        assert!(scan_session_uploads(&dir, 1002)
+            .unwrap()
+            .upload_tasks
+            .is_empty());
+        let read = || {
+            let recovered = scan_session_uploads(&dir, 1001).unwrap();
+            UploadRecoveryInfo::from_recovered(&recovered.upload_tasks[0]).unwrap()
+        };
+        let first = read();
+        assert_eq!(first.uploaded_bytes(), CHUNK);
+        assert_eq!(first.pending_chunks(), vec![1, 2]);
+        assert_eq!(first.upload_id.as_deref(), Some("test-session"));
+        let reopened = offline(1001);
+        let report = reopened
+            .restore_uploads(options(root), false)
+            .await
+            .unwrap();
+        assert_eq!(report.started + report.skipped + report.failed, 0);
+        let manager = reopened.uploads().unwrap();
+        let t = manager.get_task(&id).await.unwrap();
+        assert_eq!(t.status, UploadTaskStatus::Paused);
+        assert_eq!(t.uploaded_size, CHUNK);
+        assert_eq!(t.owner_uid.raw(), 1001);
+        assert_eq!(t.conflict_strategy, UploadConflictStrategy::AutoRename);
+        assert_eq!(t.skip_rapid_upload, Some(false));
+        let journal = manager.persistence_manager().await.unwrap();
+        {
+            let pm = journal.lock().await;
+            assert_eq!(pm.get_chunk_md5s(&id).unwrap()[0].as_deref(), Some(MD5));
+            pm.on_chunk_completed_with_md5(&id, 2, MD5.into());
+        }
+        reopened.close_uploads(false).await;
+        let second = read();
+        assert_eq!(second.pending_chunks(), vec![1]);
+        assert_eq!(second.uploaded_bytes(), CHUNK + 43);
+        let third = offline(1001);
+        assert_eq!(
+            third
+                .restore_uploads(options(root), true)
+                .await
+                .unwrap()
+                .started,
+            1
+        );
+        let m = third.uploads().unwrap();
+        assert_eq!(
+            m.get_task(&id).await.unwrap().status,
+            UploadTaskStatus::Pending
+        );
+        m.pause_task(&id, true).await.unwrap();
+        m.persistence_manager()
+            .await
+            .unwrap()
+            .lock()
+            .await
+            .on_chunk_completed_with_md5(&id, 1, MD5.into());
+        third.close_uploads(false).await;
+        let all = read();
+        assert_eq!(all.uploaded_bytes(), 2 * CHUNK + 43);
+        assert!(all.pending_chunks().is_empty());
+        let last = offline(1001);
+        let report = last.restore_uploads(options(root), true).await.unwrap();
+        assert_eq!(report.started, 0);
+        let m = last.uploads().unwrap();
+        assert_eq!(
+            m.get_task(&id).await.unwrap().status,
+            UploadTaskStatus::Paused
+        );
+        m.persistence_manager()
+            .await
+            .unwrap()
+            .lock()
+            .await
+            .on_task_completed(&id)
+            .unwrap();
+        last.close_uploads(false).await;
+        assert!(scan_session_uploads(&dir, 1001)
+            .unwrap()
+            .upload_tasks
+            .is_empty());
+    }
+
+    #[tokio::test]
+    async fn logout_pauses_pending_and_replaced_sources_are_rejected() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let (drive, _, id) = fixture(root).await;
+        drive.close_uploads(true).await;
+        let second = offline(1001);
+        let report = second.restore_uploads(options(root), true).await.unwrap();
+        assert_eq!(report.started, 0);
+        let manager = second.uploads().unwrap();
+        assert_eq!(
+            manager.get_task(&id).await.unwrap().status,
+            UploadTaskStatus::Paused
+        );
+        let file = fs::OpenOptions::new()
+            .write(true)
+            .open(root.join("source.bin"))
+            .unwrap();
+        file.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(100))
+            .unwrap();
+        drop(file);
+        assert!(manager.resume_task(&id).await.is_err());
+        second.close_uploads(false).await;
+        let third = offline(1001);
+        let report = third.restore_uploads(options(root), true).await.unwrap();
+        assert_eq!((report.started, report.skipped), (0, 1));
+        third.close_uploads(false).await;
+        fs::remove_file(root.join("source.bin")).unwrap();
+        let fourth = offline(1001);
+        assert_eq!(
+            fourth
+                .restore_uploads(options(root), true)
+                .await
+                .unwrap()
+                .skipped,
+            1
+        );
+        fourth.close_uploads(false).await;
+    }
+
+    #[tokio::test]
+    async fn failed_upload_stays_failed_and_invalid_wal_is_ignored() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let (drive, manager, id) = fixture(root).await;
+        let pm = manager.persistence_manager().await.unwrap();
+        pm.lock()
+            .await
+            .update_task_error(&id, "mock error".into())
+            .unwrap();
+        drive.close_uploads(false).await;
+        let second = offline(1001);
+        assert_eq!(
+            second
+                .restore_uploads(options(root), true)
+                .await
+                .unwrap()
+                .started,
+            0
+        );
+        let manager = second.uploads().unwrap();
+        assert_eq!(
+            manager.get_task(&id).await.unwrap().status,
+            UploadTaskStatus::Failed
+        );
+        manager
+            .persistence_manager()
+            .await
+            .unwrap()
+            .lock()
+            .await
+            .on_chunk_completed_with_md5(&id, 1, MD5.into());
+        second.close_uploads(false).await;
+        // No upload ID was persisted. Never attach this progress to a fresh precreate.
+        let third = offline(1001);
+        let r = third.restore_uploads(options(root), true).await.unwrap();
+        assert_eq!((r.started, r.skipped), (0, 1));
+        assert!(third.uploads().is_none());
+    }
+
     #[tokio::test]
     async fn queue_is_owned_by_one_account_and_teardown_keeps_source() {
         let root = tempfile::tempdir().unwrap();
@@ -291,7 +574,7 @@ mod tests {
             rapid: true,
             conflict: UploadConflictStrategy::AutoRename,
         };
-        let manager = drive.prepare_uploads(&opts).await;
+        let manager = drive.prepare_uploads(&opts).await.unwrap();
         let pool = manager.task_slot_pool();
         tokio::task::yield_now().await;
         assert!(pool.is_cleanup_task_running().await);
@@ -310,7 +593,7 @@ mod tests {
         assert_eq!(task.total_size, 10);
         assert_eq!(task.remote_path, "/upload-test.txt");
         assert_eq!(task.conflict_strategy, UploadConflictStrategy::AutoRename);
-        drive.close_uploads().await;
+        drive.close_uploads(false).await;
         assert!(manager.get_all_task_ids().is_empty());
         assert_eq!(fs::read(path).unwrap(), b"local test");
         drop(manager);

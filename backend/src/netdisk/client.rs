@@ -70,6 +70,8 @@ fn connect_timeout_secs() -> u64 {
 /// 百度网盘客户端
 #[derive(Debug, Clone)]
 pub struct NetdiskClient {
+    #[cfg(test)]
+    upload_loopback: Option<u16>,
     /// HTTP客户端
     client: Client,
     /// Cookie Jar (用于调试和检查 Cookie 状态)
@@ -94,6 +96,13 @@ pub struct NetdiskClient {
 }
 
 impl NetdiskClient {
+    #[cfg(test)]
+    pub(crate) fn with_upload_loopback(mut self, port: u16) -> Self {
+        self.client = Client::builder().no_proxy().build().unwrap();
+        self.upload_loopback = Some(port);
+        self
+    }
+
     /// 创建新的网盘客户端
     ///
     /// # 参数
@@ -208,6 +217,8 @@ impl NetdiskClient {
         ));
 
         Ok(Self {
+            #[cfg(test)]
+            upload_loopback: None,
             client,
             cookie_jar: jar,
             user_auth,
@@ -1518,6 +1529,11 @@ impl NetdiskClient {
         rtype: &str,
     ) -> Result<RapidUploadResponse> {
         let url = "https://pan.baidu.com/api/create";
+        #[cfg(test)]
+        let url = self.upload_loopback.map_or_else(
+            || url.to_owned(),
+            |p| format!("http://127.0.0.1:{p}/api/create"),
+        );
 
         let response = self
             .client
@@ -1590,6 +1606,10 @@ impl NetdiskClient {
     ///
     /// 🔥 与下载取链同口径：对临时风控错误（errno=8002/9019）做阶梯式退避重试。
     pub async fn locate_upload(&self) -> Result<Vec<String>> {
+        #[cfg(test)]
+        if self.upload_loopback.is_some() {
+            return Ok(Vec::new());
+        }
         crate::common::retry::retry_pcs_riskcontrol("Locate 上传服务器", || {
             self.locate_upload_once()
         })
@@ -1688,6 +1708,11 @@ impl NetdiskClient {
         );
 
         let url = "https://pan.baidu.com/api/precreate";
+        #[cfg(test)]
+        let url = self.upload_loopback.map_or_else(
+            || url.to_owned(),
+            |p| format!("http://127.0.0.1:{p}/api/precreate"),
+        );
 
         let response = self
             .client
@@ -1770,7 +1795,7 @@ impl NetdiskClient {
         info!(
             "上传分片: path={}, uploadid={}..., part={}, size={}, server={}",
             remote_path,
-            &upload_id[..8.min(upload_id.len())],
+            &upload_id.get(..8).unwrap_or("…"),
             part_seq,
             data.len(),
             pcs_server
@@ -1793,6 +1818,15 @@ impl NetdiskClient {
         );
 
         // 构建 multipart form
+        #[cfg(test)]
+        let url = match self.upload_loopback {
+            Some(p) => url.replacen(
+                &format!("https://{pcs_server}"),
+                &format!("http://127.0.0.1:{p}"),
+                1,
+            ),
+            None => url,
+        };
         let part = multipart::Part::bytes(data)
             .file_name("file")
             .mime_str("application/octet-stream")?;

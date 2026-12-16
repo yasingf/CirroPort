@@ -6,7 +6,7 @@
 
 一款用 Rust 和 Slint 开发的原生桌面网盘客户端。在同一个窗口浏览网盘和本机目录，查看文件详情与传输任务。界面与网盘引擎在同一进程内运行。
 
-**[下载 CirroPort 0.2.10](https://github.com/yasingf/CirroPort/releases/tag/v0.2.10)**　[更新记录](CHANGELOG.md) · [主分支提交](https://github.com/yasingf/CirroPort/commits/main/) · [三平台构建](https://github.com/yasingf/CirroPort/actions/workflows/desktop.yml) · [开发指南](docs/desktop.md)
+**[下载 CirroPort 0.2.12](https://github.com/yasingf/CirroPort/releases/tag/v0.2.12)**　[更新记录](CHANGELOG.md) · [主分支提交](https://github.com/yasingf/CirroPort/commits/main/) · [三平台构建](https://github.com/yasingf/CirroPort/actions/workflows/desktop.yml) · [开发指南](docs/desktop.md)
 
 ![Windows 文件列表、批量操作和详情面板](docs/screenshots/windows-files.png)
 
@@ -26,17 +26,17 @@
 
 ## 下载安装
 
-Windows 和 macOS 均可下载 0.2.10。第一次打开时可点击「体验示例」，无需登录即可查看界面和预览样例。Linux 暂需自行构建。
+Windows 和 macOS 均可下载 0.2.12。第一次打开时可点击「体验示例」，无需登录即可查看界面和预览样例。Linux 暂需自行构建。
 
-**主分支 0.2.11 正在测试**，新增百度上传、删除和带签名校验的在线更新。下方 0.2.10 下载包尚无这些功能，首次升级需手动安装。
+**升级提示**　0.2.10 和更早版本请手动安装一次。已使用 0.2.11 测试版的用户，可在「设置 → 网络与关于」检查更新。旧版未保存的上传任务需要重新添加。
 
 | 平台 | 下载 | 用法 |
 | --- | --- | --- |
-| Windows x64 安装版 | [安装包 MSI](https://github.com/yasingf/CirroPort/releases/download/v0.2.10/CirroPort-0.2.10-windows-x64-setup.msi) | 为当前用户安装，从开始菜单启动。沿用以前普通桌面版的资料。可从系统设置卸载，保留设置、登录信息和下载文件 |
-| Windows x64 便携版 | [便携包 ZIP](https://github.com/yasingf/CirroPort/releases/download/v0.2.10/CirroPort-0.2.10-windows-x64-portable.zip) | 解压到可写目录，运行 `CirroPort.exe`。偏好、加密登录信息和续传记录独立保存在程序旁的 `Data` 目录 |
-| macOS Apple 芯片 | [应用 ZIP](https://github.com/yasingf/CirroPort/releases/download/v0.2.10/CirroPort-0.2.10-macos-arm64.zip) | 解压后将 `CirroPort.app` 拖入「应用程序」。目标为 macOS 11 及以上，已在 macOS 27.3 上验证启动和指针切换。采用本地临时签名，未经 Apple 公证 |
+| Windows x64 安装版 | [安装包 MSI](https://github.com/yasingf/CirroPort/releases/download/v0.2.12/CirroPort-0.2.12-windows-x64-setup.msi) | 为当前用户安装，从开始菜单启动。沿用以前普通桌面版的资料。可从系统设置卸载，保留设置、登录信息和下载文件 |
+| Windows x64 便携版 | [便携包 ZIP](https://github.com/yasingf/CirroPort/releases/download/v0.2.12/CirroPort-0.2.12-windows-x64-portable.zip) | 解压到可写目录，运行 `CirroPort.exe`。偏好、加密登录信息和续传记录独立保存在程序旁的 `Data` 目录 |
+| macOS Apple 芯片 | [应用 ZIP](https://github.com/yasingf/CirroPort/releases/download/v0.2.12/CirroPort-0.2.12-macos-arm64.zip) | 解压后将 `CirroPort.app` 拖入「应用程序」。目标为 macOS 11 及以上，已在 macOS 27.3 上验证启动和指针切换。采用本地临时签名，未经 Apple 公证 |
 
-三个文件的 [SHA-256 校验值](https://github.com/yasingf/CirroPort/releases/download/v0.2.10/CirroPort-0.2.10-SHA256SUMS.txt) 随版本一起发布。Windows 程序和安装包未使用发行证书签名。
+三个安装包分别提供 Ed25519 更新签名。三个文件的 [SHA-256 校验值](https://github.com/yasingf/CirroPort/releases/download/v0.2.12/CirroPort-0.2.12-SHA256SUMS.txt) 随版本一起发布。Windows 程序和安装包未使用发行证书签名。
 
 升级便携版时先退出程序，保留原有 `Data` 目录和下载文件。Windows 登录信息由当前用户加密，换电脑或换用户后请重新登录。请勿分享自己的 `Data` 目录。下载文件仍保存在选择的下载位置。
 
@@ -52,14 +52,18 @@ Windows 和 macOS 均可下载 0.2.10。第一次打开时可点击「体验示�
 | 百度下载 | 选择文件或文件夹后点击「下载」，在弹窗里选择本次目录和同名文件处理方式。可查看进度、暂停、继续、重试和跨重启续传。已用本机分段服务验证续传，真实网盘仍需联调 |
 | 百度分享 | 文件、文件夹和批量分享，支持指定有效期、随机或自定义提取码、复制链接和查看本次登录创建的链接 |
 | 文件预览 | 本地文件与百度网盘可预览图片、PDF、Office 文档文字和纯文本 |
-| 百度上传（主分支） | 支持多文件、文件夹和秒传，上传队列可暂停、继续、重试和清除已完成项。退出后不保留上传队列 |
-| 删除（主分支） | 勾选一项或多项再确认。百度网盘会提交云端删除请求，本地文件使用系统回收站 |
-| 在线更新（主分支） | 启动时检查 GitHub 正式版，用户确认后下载。使用内置公钥验证更新包 |
+| 百度上传 | 支持多文件、文件夹和秒传，上传队列可暂停、继续、重试和清除已完成项。退出后可按账号恢复未完成的上传 |
+| 删除 | 勾选一项或多项再确认。百度网盘会提交云端删除请求，本地文件使用系统回收站 |
+| 在线更新 | 启动时检查 GitHub 正式版，用户确认后下载。使用内置公钥验证更新包 |
 | 其他功能 | 加密上传、离线下载、转存、跨账号复制、代理和自动备份尚未接入真实服务 |
 
 ## 上传和删除
 
-在百度网盘打开目标目录，点「上传」选择文件或文件夹。也可在「本地文件」选中后点「上传到网盘」。确认账号和已有的网盘目录，选择自动重命名、智能去重或覆盖。默认自动重命名。上传文件夹会保留目录层级，同名文件夹会合并。子目录中的隐藏项、符号链接及受保护的账号资料会跳过。每批最多一万项，请在「上传与离线 → 上传队列」确认完成后再退出。
+在百度网盘打开目标目录，点「上传」选择文件或文件夹。也可在「本地文件」选中后点「上传到网盘」。确认账号和已有的网盘目录，选择自动重命名、智能去重或覆盖。默认自动重命名。上传文件夹会保留目录层级，同名文件夹会合并。子目录中的隐藏项、符号链接及受保护的账号资料会跳过。每批最多一万项。在「上传与离线 → 上传队列」查看进度。
+
+**上传断点续传**　从 0.2.12 起，已入队的文件会保存进度。重启并验证原账号后，正在上传和排队的任务会自动继续。已暂停、失败或退出账号时暂停的任务需手动继续。仅重用百度已确认的完整分片，传到一半的分片会重传。仍在扫描或尚未入队的文件需重新添加。
+
+请保留源文件和本机资料。源文件缺失、已修改或分片大小变化时不会沿用旧进度。百度上传会话失效时，请核对云端目录后重新添加文件。
 
 删除文件夹会包含全部内容，云端删除也会影响同步设备。若百度返回的结果不明确，请先刷新网盘核对。若系统提示永久删除本地文件，请取消。Linux 需要安装提供 `gio trash` 的工具。
 

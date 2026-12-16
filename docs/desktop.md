@@ -152,6 +152,17 @@ cargo test --manifest-path backend/Cargo.toml --lib --locked desktop_exit_and_co
 .\scripts\cargo-windows.cmd rustc --locked -p cirroport --release --bin cirroport -- -C link-arg=-Wl,-Map,target/cirroport.map
 ```
 
+## 上传断点续传
+
+从 0.2.12 起，上传记录位于当前桌面资料目录的 `uploads/baidu/<uid>/queue`。每个已入队文件独立保存原始选项、源文件属性、目标路径和百度上传会话。已确认分片的索引与服务端 MD5 进入 WAL。停止队列时取消请求并刷写进度，保留手动暂停和失败状态。已传完但尚未合并的任务继续合并，合并或秒传成功才清除记录。仍在扫描或未入队的文件不在恢复范围内。
+
+使用临时目录和本地模拟服务运行恢复测试，检查分片重传范围、上传会话、同名策略和合并请求。
+
+```sh
+cargo test --locked -p cirroport-baidu upload::tests
+cargo test --locked --manifest-path backend/Cargo.toml --lib desktop_upload_exit_and_cold_resume
+```
+
 ## 更新签名
 
 客户端仅读取 `yasingf/CirroPort` 的最新正式 Release。标签使用 `vX.Y.Z`，平台包名必须与 `desktop/src/update.rs` 匹配。每个 MSI 或 ZIP 都需要同名追加 `.sig` 的 64 字节分离签名。签名消息包含产品标识、完整文件名、字节数和内容的 SHA-256，编码见 `desktop/src/update/signature.rs`。缺少签名时客户端不会下载该包。安装前会再次验签。
@@ -162,8 +173,8 @@ cargo test --manifest-path backend/Cargo.toml --lib --locked desktop_exit_and_co
 
 ```powershell
 pwsh -File scripts/package-windows.ps1 -SignUpdates
-cargo run --locked -p cirroport --example sign_update -- sign target/dist/CirroPort-0.2.11-macos-arm64.zip
-cargo run --locked -p cirroport --example sign_update -- verify target/dist/CirroPort-0.2.11-windows-x64-setup.msi target/dist/CirroPort-0.2.11-windows-x64-portable.zip target/dist/CirroPort-0.2.11-macos-arm64.zip
+cargo run --locked -p cirroport --example sign_update -- sign target/dist/CirroPort-0.2.12-macos-arm64.zip
+cargo run --locked -p cirroport --example sign_update -- verify target/dist/CirroPort-0.2.12-windows-x64-setup.msi target/dist/CirroPort-0.2.12-windows-x64-portable.zip target/dist/CirroPort-0.2.12-macos-arm64.zip
 ```
 
 为独立项目创建新渠道时，先改好更新端点，在独立的 Windows 用户下构建签名工具。将原公钥文件移出工作区后，运行已构建的 `sign_update init` 初始化新密钥，再重新构建应用。工具会拒绝覆盖现有公钥或使用不匹配的密钥签名。所有系统签名、公证、打包操作均应在生成 `.sig` 前完成。最终包、各自的 `.sig` 和 SHA-256 清单放在同一 Release，全部复核后再发布。Ed25519 不能替代系统发行签名或 Apple 公证。

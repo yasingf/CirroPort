@@ -99,7 +99,7 @@ pub fn run(drive: Option<Arc<dyn Drive>>) -> Result<(), Box<dyn std::error::Erro
     controller.reader.stop(&window);
     controller.cancel();
     for account in controller.accounts.borrow().iter() {
-        controller.stop_downloads(account, false);
+        controller.stop_transfers(account, false);
     }
     runtime.shutdown_background();
     Ok(result?)

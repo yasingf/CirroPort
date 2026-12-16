@@ -360,7 +360,7 @@ impl Controller {
         let (label, note) = if cfg!(windows) && !vault::PORTABLE {
             (
                 "退出并安装",
-                "签名已验证。安装将退出应用，暂停的上传任务不会保留。",
+                "签名已验证。将退出应用并启动安装向导，已暂停的任务会保留。",
             )
         } else if vault::PORTABLE {
             (

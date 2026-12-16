@@ -122,6 +122,7 @@ pub struct UploadManager {
     owner_uid: crate::auth::Uid,
     // The desktop drops an account without stopping the Tokio runtime.
     workers: CancellationToken,
+    session: bool,
 }
 
 impl Drop for UploadManager {
@@ -154,6 +155,64 @@ impl UploadManager {
         config: &UploadConfig,
         budget_scheduler: Arc<crate::downloader::budget_scheduler::BudgetScheduler>,
         config_dir: &Path,
+    ) -> Self {
+        Self::build(
+            client,
+            user_auth,
+            config,
+            budget_scheduler,
+            config_dir,
+            None,
+        )
+    }
+
+    /// Use the same start path for queued and immediate desktop transfers.
+    /// The legacy waiting monitor precreates a new upload even for recovered tasks.
+    pub fn for_session(
+        client: NetdiskClient,
+        user_auth: &UserAuth,
+        config: &UploadConfig,
+        budget: Arc<crate::downloader::budget_scheduler::BudgetScheduler>,
+        dir: &Path,
+    ) -> std::io::Result<Arc<Self>> {
+        let journal = PersistenceManager::for_session(dir.join("queue"), user_auth.uid)?;
+        let manager = Arc::new(Self::build(
+            client,
+            user_auth,
+            config,
+            budget,
+            dir,
+            Some(journal),
+        ));
+        let weak = Arc::downgrade(&manager);
+        let stop = manager.workers.clone();
+        tokio::spawn(async move {
+            loop {
+                tokio::select! {
+                    _ = stop.cancelled() => break,
+                    _ = tokio::time::sleep(std::time::Duration::from_millis(500)) => {
+                        let Some(manager) = weak.upgrade() else { break };
+                        let waiting = !manager.waiting_queue.read().await.is_empty();
+                        if waiting {
+                            tokio::select! {
+                                _ = stop.cancelled() => break,
+                                _ = manager.try_start_waiting_tasks() => (),
+                            }
+                        }
+                    }
+                }
+            }
+        });
+        Ok(manager)
+    }
+
+    fn build(
+        client: NetdiskClient,
+        user_auth: &UserAuth,
+        config: &UploadConfig,
+        budget_scheduler: Arc<crate::downloader::budget_scheduler::BudgetScheduler>,
+        config_dir: &Path,
+        journal: Option<PersistenceManager>,
     ) -> Self {
         let max_global_threads = config.max_global_threads;
         let max_concurrent_tasks = config.max_concurrent_tasks;
@@ -224,7 +283,8 @@ impl UploadManager {
             max_concurrent_tasks: max_concurrent_tasks_atomic,
             max_retries: max_retries_atomic,
             skip_rapid_upload_default: Arc::new(AtomicBool::new(config.skip_rapid_upload)),
-            persistence_manager: Arc::new(Mutex::new(None)),
+            session: journal.is_some(),
+            persistence_manager: Arc::new(Mutex::new(journal.map(|p| Arc::new(Mutex::new(p))))),
             ws_manager: Arc::new(RwLock::new(None)),
             backup_notification_tx: Arc::new(RwLock::new(None)),
             task_slot_pool,
@@ -244,7 +304,9 @@ impl UploadManager {
         manager.setup_stale_release_handler();
 
         // 启动后台任务：定期检查并启动等待队列中的任务
-        manager.start_waiting_queue_monitor();
+        if !manager.session {
+            manager.start_waiting_queue_monitor();
+        }
 
         // 🔥 启动活跃计数漂移校准（每 60 秒）
         {
@@ -1221,6 +1283,58 @@ impl UploadManager {
         self.persistence_manager.lock().await.clone()
     }
 
+    /// Stop work without invoking deletion. Only explicit sign-out changes intent.
+    pub async fn close_session(&self, logout: bool) {
+        if !self.session {
+            return;
+        }
+        self.workers.cancel();
+        self.scheduler.stop();
+        let ids = self.get_all_task_ids();
+        for item in self.tasks.iter() {
+            item.is_paused.store(true, Ordering::SeqCst);
+            item.cancel_token.cancel();
+        }
+        self.waiting_queue.write().await.clear();
+        for id in &ids {
+            self.scheduler.cancel_task(id).await;
+        }
+        if let Some(journal) = self.persistence_manager().await {
+            let mut pm = journal.lock().await;
+            if logout {
+                for id in &ids {
+                    let _ = crate::persistence::update_metadata(pm.wal_dir(), id, |m| {
+                        use crate::persistence::TaskPersistenceStatus as State;
+                        if matches!(m.status, Some(State::Pending | State::Uploading)) {
+                            m.set_status(State::Paused);
+                        }
+                    });
+                }
+            }
+            pm.shutdown().await;
+            pm.flush_all().await;
+        }
+        self.tasks.clear();
+        self.task_slot_pool.shutdown().await;
+    }
+
+    async fn session_source_matches(&self, id: &str, task: &UploadTask) -> bool {
+        let Some(journal) = self.persistence_manager().await else {
+            return false;
+        };
+        let pm = journal.lock().await;
+        let Some(m) = crate::persistence::load_metadata(pm.wal_dir(), id) else {
+            return false;
+        };
+        m.task_id == id
+            && m.owner_uid == Some(task.owner_uid.raw())
+            && m.source_path.as_ref() == Some(&task.local_path)
+            && m.target_path.as_ref() == Some(&task.remote_path)
+            && m.file_size == Some(task.total_size)
+            && m.upload_resume
+                .is_some_and(|r| r.matches(&task.local_path, task.total_size))
+    }
+
     /// 🔥 设置备份任务统一通知发送器
     ///
     /// AutoBackupManager 调用此方法设置 channel sender，
@@ -1575,8 +1689,32 @@ impl UploadManager {
             .as_ref()
             .map(|pm| pm.clone())
         {
-            // 显式传 effective_uid
-            if let Err(e) = pm_arc.lock().await.register_upload_task(
+            if self.session {
+                anyhow::ensure!(
+                    !encrypt && effective_uid == self.owner_uid,
+                    "账号或任务类型不匹配"
+                );
+                let resume = crate::persistence::types::UploadResume {
+                    modified: metadata.modified()?,
+                    resolved: local_path.canonicalize()?,
+                    conflict: task.conflict_strategy,
+                    skip_rapid: task.skip_rapid_upload.unwrap_or(false),
+                };
+                anyhow::ensure!(resume.matches(&local_path, file_size), "上传文件已变化");
+                let mut record = TaskMetadata::new_upload(
+                    task_id.clone(),
+                    local_path.clone(),
+                    final_remote_path.clone(),
+                    file_size,
+                    chunk_size,
+                    total_chunks,
+                    Some(false),
+                    None,
+                );
+                record.owner_uid = Some(effective_uid.raw());
+                record.upload_resume = Some(resume);
+                pm_arc.lock().await.register_session_upload(record)?;
+            } else if let Err(e) = pm_arc.lock().await.register_upload_task(
                 task_id.clone(),
                 local_path.clone(),
                 final_remote_path.clone(),
@@ -1791,6 +1929,14 @@ impl UploadManager {
     ///
     /// 分配槽位后调用 `start_task_internal`
     pub async fn start_task(&self, task_id: &str) -> Result<()> {
+        if self.session {
+            anyhow::ensure!(!self.workers.is_cancelled(), "上传队列已关闭");
+            let task = self.tasks.get(task_id).context("任务不存在")?.task.clone();
+            if task.lock().await.status == UploadTaskStatus::Pending {
+                self.add_to_waiting_queue_by_priority(task_id, false).await;
+            }
+            return Ok(());
+        }
         // 🔥 从 DashMap 提取所需数据后立即释放 shard 锁，避免跨 await 持有
         let (local_path, remote_path, total_size, is_backup, existing_slot_id, task_arc) = {
             // 🔥 先 clone 出 task 的 Arc 再释放 DashMap ref，避免跨 await 持有 shard 锁
@@ -1968,6 +2114,20 @@ impl UploadManager {
         // 缺失则立即失败（备份任务走 backup:*）并释放已分配的槽位，避免：
         // 1) 任务注册到调度器后读不到分片数据、白等 5 分钟槽位超时；
         // 2) 槽位泄漏。
+        if self.session {
+            let current = task_arc.lock().await;
+            if self.workers.is_cancelled() || current.status != UploadTaskStatus::Pending {
+                drop(current);
+                self.task_slot_pool.release_fixed_slot(task_id).await;
+                return Ok(());
+            }
+            if !self.session_source_matches(task_id, &current).await {
+                drop(current);
+                self.fail_upload_task(task_id, &task_arc, "源文件已变化，请重新选择".into())
+                    .await;
+                return Ok(());
+            }
+        }
         let task_arc_for_check = task_arc.clone();
         if !self
             .ensure_local_source_valid(task_id, &local_path, &task_arc_for_check)
@@ -1997,7 +2157,7 @@ impl UploadManager {
         let last_speed_time = task_info.last_speed_time.clone();
         let last_speed_bytes = task_info.last_speed_bytes.clone();
         let restored_upload_id = task_info.restored_upload_id.clone();
-        let restored_completed_chunks = task_info.restored_completed_chunks.clone();
+        let mut restored_completed_chunks = task_info.restored_completed_chunks.clone();
         // 🔥 立即释放 DashMap shard 锁，避免跨 await 持有
         drop(task_info);
 
@@ -2029,7 +2189,27 @@ impl UploadManager {
         let snapshot_manager = self.snapshot_manager.read().await.clone();
 
         // 在后台执行 precreate 并注册到调度器
-        tokio::spawn(async move {
+        let session = self.session;
+        if session && restored_upload_id.is_some() {
+            // Include chunks acknowledged since the last restart or pause.
+            if let Some(journal) = &persistence_manager {
+                let pm = journal.lock().await;
+                restored_completed_chunks = Some(RestoredChunkInfo {
+                    chunk_size: crate::uploader::calculate_recommended_chunk_size(
+                        total_size, vip_type,
+                    ),
+                    completed_chunks: pm
+                        .get_completed_chunks(task_id)
+                        .context("缺少上传进度")?
+                        .iter()
+                        .collect(),
+                    chunk_md5s: pm.get_chunk_md5s(task_id).context("缺少上传分片")?,
+                });
+            }
+        }
+        let cancelled = cancel_token.clone();
+        let stop = self.workers.clone();
+        let prepare = async move {
             info!("开始准备上传任务: {}", task_id_string);
 
             // 🔥 如果启用加密，先执行加密流程
@@ -2104,6 +2284,10 @@ impl UploadManager {
                 // 标记为上传中
                 {
                     let mut t = task.lock().await;
+                    if session && (cancel_token.is_cancelled() || is_paused.load(Ordering::SeqCst))
+                    {
+                        return;
+                    }
                     t.mark_uploading();
                 }
 
@@ -2154,16 +2338,25 @@ impl UploadManager {
             // 1. 计算 block_list（必须重新计算，因为它是按 4MB 固定大小计算的）
             // 🔥 使用 actual_local_path（如果启用加密，则为加密后的文件路径）
             // 跳过秒传时不计算，precreate 用占位列表，合并时用服务端分片 MD5
-            let (block_list, precreate_block_list) = match Self::prepare_block_lists(
-                &task,
-                &skip_rapid_upload_default,
-                restored_completed_chunks.as_ref(),
-                &actual_local_path,
-                actual_total_size,
-                vip_type,
-            )
-            .await
-            {
+            // A live server session already has its precreate list. Merge using
+            // the server MD5s so resumed files do not need a second full read.
+            let lists = if session && restored_upload_id.is_some() {
+                Ok((String::new(), String::new()))
+            } else {
+                Self::prepare_block_lists(
+                    &task,
+                    &skip_rapid_upload_default,
+                    restored_completed_chunks.as_ref(),
+                    &actual_local_path,
+                    actual_total_size,
+                    vip_type,
+                )
+                .await
+            };
+            if session && (cancel_token.is_cancelled() || is_paused.load(Ordering::SeqCst)) {
+                return;
+            }
+            let (block_list, precreate_block_list) = match lists {
                 Ok(lists) => lists,
                 Err(e) => {
                     let error_msg = format!("计算 block_list 失败: {}", e);
@@ -2185,10 +2378,6 @@ impl UploadManager {
 
             // 2. 检查是否有恢复的 upload_id
             let upload_id = if let Some(restored_id) = restored_upload_id {
-                info!(
-                    "使用恢复的 upload_id: {} (如果合并失败，说明已过期，需要重新上传)",
-                    restored_id
-                );
                 restored_id
             } else {
                 // 没有恢复的 upload_id，需要调用 precreate
@@ -2252,6 +2441,13 @@ impl UploadManager {
                     task_slot_pool.release_fixed_slot(&task_id_string).await;
                     let mut t = task.lock().await;
                     t.mark_rapid_upload_success();
+                    t.slot_id = None;
+                    drop(t);
+                    if session {
+                        if let Some(pm) = &persistence_manager {
+                            let _ = pm.lock().await.on_task_completed(&task_id_string);
+                        }
+                    }
                     return;
                 }
 
@@ -2275,11 +2471,25 @@ impl UploadManager {
 
                 // 🔥 更新持久化元数据中的 upload_id
                 if let Some(ref pm_arc) = persistence_manager {
-                    if let Err(e) = pm_arc
+                    let saved = pm_arc
                         .lock()
                         .await
-                        .update_upload_id(&task_id_string, new_upload_id.clone())
-                    {
+                        .update_upload_id(&task_id_string, new_upload_id.clone());
+                    if let Err(e) = saved {
+                        if session {
+                            Self::handle_upload_failure(
+                                &task_id_string,
+                                &task,
+                                "无法保存上传进度，请检查本机目录".into(),
+                                &task_slot_pool,
+                                ws_manager.as_ref(),
+                                persistence_manager.as_ref(),
+                                backup_notification_tx.as_ref(),
+                                &active_count,
+                            )
+                            .await;
+                            return;
+                        }
                         warn!("更新上传任务 upload_id 失败: {}", e);
                     }
                 }
@@ -2365,9 +2575,12 @@ impl UploadManager {
                 // 🔥 传入加密快照管理器，用于上传完成后保存加密映射
                 snapshot_manager,
                 // 🔥 Manager 任务列表引用（用于任务完成时立即清理）
-                manager_tasks: Some(tasks.clone()),
+                manager_tasks: (!session).then(|| tasks.clone()),
             };
 
+            if session && schedule_info.cancellation_token.is_cancelled() {
+                return;
+            }
             if let Err(e) = scheduler.register_task(schedule_info).await {
                 error!("注册任务到调度器失败: {}", e);
                 Self::handle_upload_failure(
@@ -2385,9 +2598,14 @@ impl UploadManager {
             }
 
             info!("上传任务已注册到调度器: {}", task_id_string);
-
-            // 注意：调度器会自动处理分片上传和完成
-            // 这里不需要等待，调度器会在所有分片完成后调用 create_file
+        };
+        tokio::spawn(async move {
+            tokio::select! {
+                biased;
+                _ = stop.cancelled(), if session => (),
+                _ = cancelled.cancelled(), if session => (),
+                _ = prepare => (),
+            }
         });
 
         Ok(())
@@ -2414,9 +2632,30 @@ impl UploadManager {
         };
 
         // 设置暂停标志（调度器模式使用）
-        is_paused.store(true, Ordering::SeqCst);
-
         let mut task = task_arc.lock().await;
+        if self.session {
+            anyhow::ensure!(
+                matches!(
+                    task.status,
+                    UploadTaskStatus::Pending
+                        | UploadTaskStatus::CheckingRapid
+                        | UploadTaskStatus::Uploading
+                ),
+                "任务当前状态不支持暂停"
+            );
+            let pm = self.persistence_manager().await.context("上传记录不可用")?;
+            pm.lock()
+                .await
+                .update_task_status(task_id, crate::persistence::TaskPersistenceStatus::Paused)?;
+            if let Some(info) = self.tasks.get(task_id) {
+                info.cancel_token.cancel();
+            }
+            self.scheduler.cancel_task(task_id).await;
+            if task.status == UploadTaskStatus::Pending && task.slot_id.take().is_some() {
+                self.task_slot_pool.release_fixed_slot(task_id).await;
+            }
+        }
+        is_paused.store(true, Ordering::SeqCst);
 
         match task.status {
             UploadTaskStatus::Uploading | UploadTaskStatus::CheckingRapid => {
@@ -2573,6 +2812,22 @@ impl UploadManager {
                     _ => {
                         return Err(anyhow::anyhow!("任务当前状态不支持恢复: {:?}", task.status));
                     }
+                }
+                if self.session {
+                    anyhow::ensure!(
+                        self.session_source_matches(task_id, &task).await,
+                        "源文件已变化，请重新选择"
+                    );
+                    let pm = self.persistence_manager().await.context("上传记录不可用")?;
+                    pm.lock().await.update_task_status(
+                        task_id,
+                        crate::persistence::TaskPersistenceStatus::Pending,
+                    )?;
+                    if let Some(mut entry) = self.tasks.get_mut(task_id) {
+                        entry.cancel_token = CancellationToken::new();
+                        entry.active_chunk_count = Arc::new(AtomicUsize::new(0));
+                    }
+                    task.slot_id = None;
                 }
                 task.status = UploadTaskStatus::Pending;
                 is_backup = task.is_backup;
@@ -3421,6 +3676,23 @@ impl UploadManager {
 
     /// 获取活跃任务数（Pending/Uploading/Encrypting/CheckingRapid），O(1)
     pub fn active_task_count(&self) -> usize {
+        if self.session {
+            return self
+                .tasks
+                .iter()
+                .filter(|e| {
+                    e.task.try_lock().map_or(true, |t| {
+                        matches!(
+                            t.status,
+                            UploadTaskStatus::CheckingRapid
+                                | UploadTaskStatus::Pending
+                                | UploadTaskStatus::Uploading
+                                | UploadTaskStatus::Encrypting
+                        )
+                    })
+                })
+                .count();
+        }
         self.active_count.load(Ordering::SeqCst)
     }
 
@@ -4481,6 +4753,11 @@ impl UploadManager {
                     consecutive_deferred = 0;
 
                     // 🔥 防御性检查：任务已有槽位或已在上传中，跳过（避免重复分配）
+                    if self.session
+                        && (self.workers.is_cancelled() || status != UploadTaskStatus::Pending)
+                    {
+                        continue;
+                    }
                     if existing_slot_id.is_some() {
                         warn!(
                             "等待队列中的上传任务 {} 已有槽位 {:?}，跳过（可能已被手动启动）",
@@ -5490,6 +5767,28 @@ impl UploadManager {
     /// - 已完成的分片会在分片管理器中标记为完成
     pub async fn restore_task(&self, recovery_info: UploadRecoveryInfo) -> Result<String> {
         let task_id = recovery_info.task_id.clone();
+        if self.session {
+            anyhow::ensure!(
+                recovery_info.owner_uid == Some(self.owner_uid.raw())
+                    && recovery_info.resume.as_ref().is_some_and(
+                        |r| r.matches(&recovery_info.source_path, recovery_info.file_size)
+                    )
+                    && recovery_info.chunk_size
+                        == crate::uploader::calculate_recommended_chunk_size(
+                            recovery_info.file_size,
+                            self.vip_type
+                        )
+                    && !recovery_info.encrypt_enabled
+                    && !recovery_info.is_backup,
+                "源文件、账号或分片布局已变化"
+            );
+            let pm = self.persistence_manager().await.context("上传记录不可用")?;
+            pm.lock().await.restore_task_state(
+                &task_id,
+                crate::persistence::TaskType::Upload,
+                recovery_info.total_chunks,
+            )?;
+        }
 
         // 检查任务是否已存在
         if self.tasks.contains_key(&task_id) {
@@ -5538,6 +5837,13 @@ impl UploadManager {
 
         // 设置为暂停状态（等待用户手动恢复）
         task.status = UploadTaskStatus::Paused;
+        if let Some(ref resume) = recovery_info.resume {
+            task.conflict_strategy = resume.conflict;
+            task.skip_rapid_upload = Some(resume.skip_rapid);
+            if recovery_info.failed {
+                task.status = UploadTaskStatus::Failed;
+            }
+        }
 
         // 设置已上传字节数
         task.uploaded_size = recovery_info.uploaded_bytes();
@@ -5605,24 +5911,18 @@ impl UploadManager {
 
         self.tasks.insert(task_id.clone(), task_info);
 
-        // 🔥 恢复持久化状态（重新加载到内存）
-        if let Some(pm_arc) = self
-            .persistence_manager
-            .lock()
-            .await
-            .as_ref()
-            .map(|pm| pm.clone())
-        {
-            if let Err(e) = pm_arc.lock().await.restore_task_state(
-                &task_id,
-                crate::persistence::TaskType::Upload,
-                recovery_info.total_chunks,
-            ) {
-                warn!("恢复任务持久化状态失败: {}", e);
+        if !self.session {
+            if let Some(pm) = self.persistence_manager().await {
+                if let Err(e) = pm.lock().await.restore_task_state(
+                    &task_id,
+                    crate::persistence::TaskType::Upload,
+                    recovery_info.total_chunks,
+                ) {
+                    warn!("恢复任务持久化状态失败: {}", e);
+                }
             }
         }
 
-        // 重建去重索引
         let dedup_path = recovery_info
             .original_remote_path
             .as_deref()

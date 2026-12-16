@@ -119,16 +119,22 @@ impl Controller {
         }
     }
 
-    pub(super) fn restore_downloads(self: &Rc<Self>, index: usize, verify: bool) {
+    pub(super) fn restore_transfers(self: &Rc<Self>, index: usize, verify: bool) {
         let mut accounts = self.accounts.borrow_mut();
         let Some(account) = accounts.get_mut(index) else {
             return;
         };
         let drive = account.drive.clone();
-        if !verify && !drive.has_journal() {
+        let w = self.window.unwrap();
+        let up_opts = Self::upload_options(&w.global::<Ui>());
+        let uploads = up_opts
+            .config_dir
+            .join(account.uid.to_string())
+            .join("queue")
+            .is_dir();
+        if !verify && !drive.has_journal() && !uploads {
             return;
         }
-        let w = self.window.unwrap();
         let options = Self::download_options(&w, PathBuf::new());
         let worker = drive.clone();
         let work = self.io.spawn(async move {
@@ -143,16 +149,21 @@ impl Controller {
             } else {
                 Some(true)
             };
-            let report = if worker.has_journal() {
-                worker
-                    .restore_downloads(options, verified == Some(true))
-                    .await
-            } else {
-                Some(Default::default())
-            };
-            (verified, report)
+            let auto = verified == Some(true);
+            let (downloads, uploads) = tokio::join!(
+                async {
+                    if worker.has_journal() {
+                        worker.restore_downloads(options, auto).await
+                    } else {
+                        Some(Default::default())
+                    }
+                },
+                worker.restore_uploads(up_opts, auto)
+            );
+            (verified, downloads, uploads)
         });
         account.submission = Some(work.abort_handle());
+        account.upload_submission = Some(work.abort_handle());
         drop(accounts);
         let weak = Rc::downgrade(self);
         slint::spawn_local(async move {
@@ -166,22 +177,28 @@ impl Controller {
                 return;
             };
             accounts[i].submission = None;
+            accounts[i].upload_submission = None;
             drop(accounts);
             if i != c.active.get() || window.global::<Ui>().get_demo() {
                 return;
             }
             c.poll_downloads();
             match result {
-                Ok((Some(false), _)) => c.notify("登录已失效，请重新登录百度网盘"),
-                Ok((None, _)) => c.notify("暂时无法验证账号，联网后可手动继续下载"),
-                Ok((_, Some(r))) if r.failed + r.skipped > 0 => {
+                Ok((Some(false), _, _)) => c.notify("登录已失效，请重新登录百度网盘"),
+                Ok((None, _, _)) => c.notify("暂时无法验证账号，联网后可手动继续传输"),
+                Ok((_, _, Err(e))) => c.notify(e),
+                Ok((_, _, Ok(r))) if r.failed + r.skipped > 0 => {
+                    c.notify("部分上传未恢复，请检查源文件或重新选择")
+                }
+                Ok((_, Some(r), _)) if r.failed + r.skipped > 0 => {
                     c.notify("部分下载未恢复，请检查目标目录及同名文件")
                 }
-                Ok((_, Some(r))) if r.started > 0 => {
-                    c.notify(&format!("已继续 {} 个下载任务", r.started))
-                }
-                Ok((_, Some(_))) => (),
-                _ => c.notify("无法读取下载记录，请检查本机目录权限"),
+                Ok((_, Some(d), Ok(u))) if d.started + u.started > 0 => c.notify(&format!(
+                    "已继续 {} 个上传、{} 个下载任务",
+                    u.started, d.started
+                )),
+                Ok((_, Some(_), Ok(_))) => (),
+                _ => c.notify("无法读取传输记录，请检查本机目录权限"),
             }
         })
         .unwrap();
@@ -256,7 +273,7 @@ impl Controller {
         .unwrap();
     }
 
-    pub(super) fn stop_downloads(&self, account: &session::Account, logout: bool) {
+    pub(super) fn stop_transfers(&self, account: &session::Account, logout: bool) {
         if let Some(job) = &account.upload_submission {
             job.abort();
         }
@@ -269,7 +286,7 @@ impl Controller {
             let _ = tokio::time::timeout(std::time::Duration::from_secs(6), async {
                 tokio::join!(
                     account.drive.close_downloads(logout),
-                    account.drive.close_uploads()
+                    account.drive.close_uploads(logout)
                 );
             })
             .await;

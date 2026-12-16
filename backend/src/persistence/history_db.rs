@@ -1660,6 +1660,7 @@ impl HistoryDbManager {
             target_path: row.target_path,
             upload_id: row.upload_id,
             upload_id_created_at: None,
+            upload_resume: None,
             share_link: row.share_link,
             share_pwd: row.share_pwd,
             transfer_target_path: row.transfer_target_path,

@@ -57,3 +57,6 @@ pub fn calculate_upload_task_max_chunks(file_size: u64) -> usize {
         _ => 4,                           // >1GB: 最多4线程（最安全）
     }
 }
+
+#[cfg(test)]
+mod resume_test;

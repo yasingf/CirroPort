@@ -760,7 +760,7 @@ dependencies = [
 
 [[package]]
 name = "cirroport"
-version = "0.2.11"
+version = "0.2.12"
 dependencies = [
  "base64 0.21.7",
  "cc",
@@ -794,7 +794,7 @@ dependencies = [
 
 [[package]]
 name = "cirroport-baidu"
-version = "0.2.11"
+version = "0.2.12"
 dependencies = [
  "cirroport-core",
  "cirroport-engine",
@@ -804,7 +804,7 @@ dependencies = [
 
 [[package]]
 name = "cirroport-core"
-version = "0.2.11"
+version = "0.2.12"
 dependencies = [
  "tokio",
 ]

@@ -98,7 +98,13 @@ impl Controller {
             self.notify("请先登录百度网盘");
             return;
         };
-        if ui.get_upload_preparing() {
+        if ui.get_upload_preparing()
+            || self
+                .accounts
+                .borrow()
+                .get(self.active.get())
+                .is_some_and(|a| a.upload_submission.is_some())
+        {
             self.notify("正在准备上一批上传");
             return;
         }
@@ -211,6 +217,22 @@ impl Controller {
         .unwrap();
     }
 
+    pub(super) fn upload_options(ui: &Ui) -> UploadOptions {
+        let step = |i| ui.get_steps().row_data(i).unwrap_or(1);
+        UploadOptions {
+            config_dir: vault::root().join("uploads/baidu"),
+            threads: (step(1) as usize).clamp(1, 10),
+            concurrent: step(0) as usize,
+            retries: step(3) as u32,
+            rapid: ui.get_switches().row_data(3).unwrap_or(true),
+            conflict: match ui.get_upload_conflict() {
+                1 => UploadConflictStrategy::SmartDedup,
+                2 => UploadConflictStrategy::Overwrite,
+                _ => UploadConflictStrategy::AutoRename,
+            },
+        }
+    }
+
     pub(super) fn confirm_upload(self: &Rc<Self>) {
         let w = self.window.unwrap();
         let ui = w.global::<Ui>();
@@ -234,21 +256,7 @@ impl Controller {
             self.command("escape");
             return;
         }
-        let step = |i| ui.get_steps().row_data(i).unwrap_or(1);
-        let opts = UploadOptions {
-            config_dir: vault::root()
-                .join("uploads/baidu")
-                .join(drive.session().uid.to_string()),
-            threads: (step(1) as usize).clamp(1, 10),
-            concurrent: step(0) as usize,
-            retries: step(3) as u32,
-            rapid: ui.get_switches().row_data(3).unwrap_or(true),
-            conflict: match ui.get_upload_conflict() {
-                1 => UploadConflictStrategy::SmartDedup,
-                2 => UploadConflictStrategy::Overwrite,
-                _ => UploadConflictStrategy::AutoRename,
-            },
-        };
+        let opts = Self::upload_options(&ui);
         let worker = drive.clone();
         let work = self
             .io
@@ -288,13 +296,30 @@ impl Controller {
     }
 
     pub(super) fn control_uploads(self: &Rc<Self>, id: Option<String>, resume: bool, clear: bool) {
-        let Some(manager) = self.active_drive().and_then(|a| a.uploads()) else {
+        let Some(drive) = self.active_drive() else {
             return;
         };
+        let Some(manager) = drive.uploads() else {
+            return;
+        };
+        let current = drive.clone();
         let work = self.io.spawn(async move {
+            if resume
+                && !clear
+                && !matches!(
+                    tokio::time::timeout(
+                        std::time::Duration::from_secs(12),
+                        drive.session_matches_owner()
+                    )
+                    .await,
+                    Ok(Some(true))
+                )
+            {
+                return Err("无法确认账号，请联网后重新登录百度网盘");
+            }
             if clear {
                 manager.clear_completed().await;
-                return true;
+                return Ok(());
             }
             let ids = if let Some(id) = id {
                 vec![id]
@@ -308,14 +333,21 @@ impl Controller {
             } else {
                 manager.batch_pause(&ids).await
             };
-            result.into_iter().all(|(_, ok, _)| ok)
+            if result.into_iter().all(|(_, ok, _)| ok) {
+                Ok(())
+            } else {
+                Err("部分任务未恢复，请检查源文件或任务状态")
+            }
         });
         let weak = Rc::downgrade(self);
         slint::spawn_local(async move {
-            let ok = matches!(work.await, Ok(true));
+            let result = work.await.unwrap_or(Err("无法更新上传状态"));
             if let Some(c) = weak.upgrade() {
-                if !ok {
-                    c.notify("部分上传任务状态已变化，请重试");
+                if !c.active_drive().is_some_and(|d| Arc::ptr_eq(&d, &current)) {
+                    return;
+                }
+                if let Err(e) = result {
+                    c.notify(e);
                 }
                 c.poll_downloads();
             }

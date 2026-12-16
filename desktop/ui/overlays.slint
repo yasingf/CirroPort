@@ -138,7 +138,7 @@ export component Overlay inherits Rectangle {
         Segments { x: 107px; y: 188px; width: 363px; options: ["自动重命名","智能去重","覆盖"]; current: Ui.upload-conflict; pick(i) => { Ui.upload-conflict = i; } }
         Note { x: 24px; y: 226px; height: 22px; width: 446px; color: Ui.upload-conflict == 2 ? T.danger : T.secondary;
             text: Ui.upload-conflict == 2 ? "将覆盖网盘中的同名文件" : "请输入已有的网盘目录。扫描子目录时跳过隐藏文件和链接。"; }
-        Note { x: 24px; y: 247px; height: 22px; width: 446px; text: "退出后不会保留上传队列，请等待上传完成。"; }
+        Note { x: 24px; y: 247px; height: 22px; width: 446px; text: "重启后将从已完成的分片继续，请保留原文件。"; }
         HorizontalLayout { x: 24px; width: 446px; y: 278px; height: 32px; alignment: end; spacing: 8px;
             Pill { label: "取消"; action: "escape"; }
             Pill { label: Ui.file-busy ? "正在扫描…" : "开始上传"; action: "confirm-upload"; primary: true; enabled: !Ui.file-busy && Ui.upload-summary != "" && Ui.upload-target != ""; }
