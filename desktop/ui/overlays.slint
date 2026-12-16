@@ -2,7 +2,7 @@ import { ShareDialog, ReaderDialog } from "reader.slint";
 import { AboutSlint } from "std-widgets.slint";
 import { CirroTheme as T } from "@theme";
 import { Ui } from "state.slint";
-import { Label, Note, Card, Icon, Input, Pill, Segments, Line, Check } from "controls.slint";
+import { Label, Note, Card, Icon, Input, Pill, Segments, Line, Check, Meter } from "controls.slint";
 
 export component Login inherits Rectangle {
     if T.mac: TouchArea { pointer-event(e) => { if e.kind == PointerEventKind.down { Ui.window-action("drag"); } } }
@@ -106,12 +106,63 @@ export component Overlay inherits Rectangle {
         width: min(parent.width - 54px, Ui.visual ? 1080px : 808px);
         height: min(parent.height - 46px, Ui.visual ? 862px : 680px);
     }
-    if Ui.modal > 0 && Ui.modal < 5: Card {
-        width: 420px; height: Ui.modal == 4 ? 145px : 202px; background: T.float-bg;
+    if Ui.modal == 4: Card {
+        width: 460px; height: 236px; background: T.float-bg; border-radius: T.panel-radius;
+        TouchArea {}
+        Label { x: 24px; y: 19px; height: 28px; font-size: 16px; font-weight: 700;
+            text: Ui.demo ? "移除所选示例项？" : Ui.page == 3 ? "将 " + Ui.count + " 项移入回收站？" : "从百度网盘删除 " + Ui.count + " 项？"; }
+        Note { x: 24px; y: 52px; height: 21px; width: 412px; text: Ui.folder; }
+        Card { x: 24px; y: 82px; width: 412px; height: 49px;
+            Label { x: 14px; width: 384px; text: Ui.delete-names + (Ui.count > 3 ? " 等" : ""); font-weight: 550; }
+        }
+        Note { x: 24px; y: 139px; height: 24px; width: 412px; color: Ui.delete-folder ? T.danger : T.secondary;
+            text: Ui.demo ? "仅影响当前示例列表" : (Ui.delete-folder ? "包含文件夹内的全部内容。" : "") + (Ui.page == 3 ? "若系统提示永久删除，请取消。" : "会影响云端及同步设备。"); }
+        HorizontalLayout { x: 24px; width: 412px; y: 180px; height: 32px; alignment: end; spacing: 8px;
+            Pill { label: "取消"; action: "escape"; enabled: !Ui.file-busy; }
+            Pill { label: Ui.file-busy ? "处理中…" : Ui.demo ? "移除示例" : Ui.page == 3 ? "移入回收站" : "确认删除"; danger: true; action: "confirm-delete"; enabled: !Ui.file-busy; }
+        }
+    }
+    if Ui.modal == 8: Card {
+        width: 494px; height: 334px; background: T.float-bg; border-radius: T.panel-radius;
+        TouchArea {}
+        Icon { x: 24px; y: 23px; width: 21px; height: 21px; ink: T.accent; source: @image-url("../assets/icons/upload.svg"); }
+        Label { x: 53px; y: 19px; height: 28px; width: 410px; text: "上传到百度网盘  ·  " + Ui.username; font-weight: 700; font-size: 16px; }
+        Note { x: 24px; y: 55px; height: 21px; width: 446px; text: Ui.upload-summary; }
+        HorizontalLayout { x: 24px; y: 86px; height: 31px; spacing: 8px;
+            Pill { label: "选择文件"; action: "pick-upload"; enabled: !Ui.file-busy; }
+            Pill { label: "选择文件夹"; action: "pick-upload-folder"; enabled: !Ui.file-busy; }
+        }
+        Label { x: 24px; y: 135px; height: 34px; text: "网盘目录"; font-weight: 550; }
+        Input { x: 107px; width: 363px; y: 135px; hint: "/"; value <=> Ui.upload-target; }
+        Label { x: 24px; y: 188px; height: 34px; text: "同名文件"; font-weight: 550; }
+        Segments { x: 107px; y: 188px; width: 363px; options: ["自动重命名","智能去重","覆盖"]; current: Ui.upload-conflict; pick(i) => { Ui.upload-conflict = i; } }
+        Note { x: 24px; y: 226px; height: 22px; width: 446px; color: Ui.upload-conflict == 2 ? T.danger : T.secondary;
+            text: Ui.upload-conflict == 2 ? "将覆盖网盘中的同名文件" : "请输入已有的网盘目录。扫描子目录时跳过隐藏文件和链接。"; }
+        Note { x: 24px; y: 247px; height: 22px; width: 446px; text: "退出后不会保留上传队列，请等待上传完成。"; }
+        HorizontalLayout { x: 24px; width: 446px; y: 278px; height: 32px; alignment: end; spacing: 8px;
+            Pill { label: "取消"; action: "escape"; }
+            Pill { label: Ui.file-busy ? "正在扫描…" : "开始上传"; action: "confirm-upload"; primary: true; enabled: !Ui.file-busy && Ui.upload-summary != "" && Ui.upload-target != ""; }
+        }
+    }
+    if Ui.modal == 9: Card {
+        width: 448px; height: 218px; background: T.float-bg; border-radius: T.panel-radius;
+        TouchArea {}
+        Image { x: 23px; y: 20px; width: 42px; height: 42px; source: T.app-icon; }
+        Label { x: 78px; y: 18px; height: 25px; width: 345px; font-size: 16px; font-weight: 700; text: "发现新版本  " + Ui.update-version; }
+        Note { x: 78px; y: 43px; height: 21px; text: "当前版本  " + Ui.version; }
+        Text { x: 24px; y: 75px; width: 400px; height: 51px; color: T.ink; text: Ui.update-note; wrap: word-wrap; vertical-alignment: center; }
+        if Ui.updating: Meter { x: 24px; y: 132px; width: 400px; amount: Ui.update-progress; }
+        HorizontalLayout { x: 24px; width: 400px; y: 161px; height: 32px; spacing: 8px; alignment: end;
+            Pill { label: Ui.updating ? "取消下载" : "稍后"; action: "escape"; }
+            Pill { label: Ui.update-label; primary: true; enabled: !Ui.updating; action: "get-update"; }
+        }
+    }
+    if Ui.modal > 0 && Ui.modal < 4: Card {
+        width: 420px; height: 202px; background: T.float-bg;
         VerticalLayout {
             padding: 24px; spacing: 16px;
             Label { text: Ui.modal-title; font-weight: 700; font-size: 16px; }
-            if Ui.modal != 4: Input { value <=> Ui.field; hint: Ui.modal == 1 ? "文件夹名称" : "粘贴链接或输入任务名称"; accepted => { Ui.command("confirm"); } }
+            Input { value <=> Ui.field; hint: Ui.modal == 1 ? "文件夹名称" : "粘贴链接或输入任务名称"; accepted => { Ui.command("confirm"); } }
             HorizontalLayout { alignment: end; spacing: 8px;
                 Pill { label: "取消"; action: "escape"; }
                 Pill { label: "确认"; primary: true; action: "confirm"; }
@@ -137,6 +188,7 @@ export component Overlay inherits Rectangle {
                 MenuItem { label: "退出 CirroPort"; clicked => { Ui.window-action("exit"); } }
             }
             if Ui.overlay == 2: VerticalLayout {
+                if Ui.file-page && Ui.count > 0: MenuItem { label: "删除所选项目"; action: "delete"; }
                 MenuItem { label: "刷新"; action: "refresh"; }
                 MenuItem { label: "全选"; action: "select-all"; }
                 MenuItem { label: "反选"; action: "invert"; }

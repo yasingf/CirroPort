@@ -1,7 +1,10 @@
 //! Native entry point. Slint owns the main thread; network tasks run on Tokio.
 
 mod actions;
+mod delete;
 mod download;
+#[cfg(windows)]
+mod dpapi;
 mod drives;
 mod platform;
 mod preferences;
@@ -10,6 +13,8 @@ mod reader;
 mod session;
 mod share;
 mod transfer;
+mod update;
+mod upload;
 mod vault;
 
 use std::cell::{Cell, RefCell};
@@ -75,6 +80,7 @@ pub fn run(drive: Option<Arc<dyn Drive>>) -> Result<(), Box<dyn std::error::Erro
             return Ok(());
         }
     }
+    let check_on_start = drive.is_none() && !ui.get_demo() && ui.get_auto_update();
     if drive.is_some() {
         controller.select(drive);
     } else {
@@ -82,6 +88,9 @@ pub fn run(drive: Option<Arc<dyn Drive>>) -> Result<(), Box<dyn std::error::Erro
     }
     controller.reset_tasks();
     platform::configure(&window);
+    if check_on_start {
+        controller.check_update(false);
+    }
     #[cfg(debug_assertions)]
     if let Ok(dir) = std::env::var("CIRROPORT_CAPTURE") {
         platform::capture(&window, dir);
@@ -108,6 +117,9 @@ struct Controller {
     io: Handle,
     running: RefCell<Option<AbortHandle>>,
     selected: RefCell<HashSet<String>>,
+    deletion: RefCell<Option<delete::Selection>>,
+    upload: RefCell<Option<upload::Pending>>,
+    updater: update::Updater,
     anchor: Cell<Option<usize>>,
     history: RefCell<Vec<(String, Option<String>)>>,
     profile: RefCell<Option<vault::Profile>>,
@@ -138,6 +150,9 @@ impl Controller {
             io,
             running: RefCell::default(),
             selected: Default::default(),
+            deletion: Default::default(),
+            upload: Default::default(),
+            updater: Default::default(),
             anchor: Default::default(),
             history: Default::default(),
             profile: Default::default(),

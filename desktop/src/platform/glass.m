@@ -3,6 +3,15 @@
 #import <QuartzCore/QuartzCore.h>
 #include <stdbool.h>
 
+bool cp_trash(const char *path) {
+    @autoreleasepool {
+        NSString *name = [NSString stringWithUTF8String:path];
+        if (!name) return false;
+        return [[NSFileManager defaultManager] trashItemAtURL:[NSURL fileURLWithPath:name]
+                                           resultingItemURL:NULL error:NULL];
+    }
+}
+
 // Keep the winit-owned input view as NSWindow.contentView. All decoration
 // lives in a non-interactive child below the Slint surface.
 static char backdropKey, imageContext;

@@ -11,7 +11,6 @@ publish.workspace = true
 portable = []
 
 [dev-dependencies]
-tempfile = "3"
 i-slint-backend-testing = "=1.19.1"
 
 [build-dependencies]
@@ -38,8 +37,12 @@ rfd = "0.15"
 rand = "0.8"
 encoding_rs = "0.8"
 zeroize = "1"
+reqwest = { version = "0.11", default-features = false, features = ["rustls-tls"] }
+ring = "0.17"
+semver = "1"
+tempfile = "3"
 
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.62.2", default-features = false, features = ["std", "System", "UI_Composition_Desktop", "Win32_System_WinRT_Composition", "Data_Pdf", "Storage_Streams", "Graphics_Imaging"] }
+windows = { version = "0.62.2", default-features = false, features = ["std", "System", "UI_Composition_Desktop", "Win32_System_WinRT_Composition", "Data_Pdf", "Storage_Streams", "Graphics_Imaging", "Win32_System_Com", "Win32_UI_Shell"] }
 windows-numerics = "0.3"
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_UI_HiDpi", "Win32_UI_Controls", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_System_LibraryLoader"] }

@@ -152,8 +152,24 @@ cargo test --manifest-path backend/Cargo.toml --lib --locked desktop_exit_and_co
 .\scripts\cargo-windows.cmd rustc --locked -p cirroport --release --bin cirroport -- -C link-arg=-Wl,-Map,target/cirroport.map
 ```
 
+## 更新签名
+
+客户端仅读取 `yasingf/CirroPort` 的最新正式 Release。标签使用 `vX.Y.Z`，平台包名必须与 `desktop/src/update.rs` 匹配。每个 MSI 或 ZIP 都需要同名追加 `.sig` 的 64 字节分离签名。签名消息包含产品标识、完整文件名、字节数和内容的 SHA-256，编码见 `desktop/src/update/signature.rs`。缺少签名时客户端不会下载该包。安装前会再次验签。
+
+发布密钥保存在签名机的 `%LOCALAPPDATA%\CirroPort-Signing\update-v1.dpapi`，仅由当前 Windows 用户通过 DPAPI 解密。仓库只存放 `desktop/assets/update.pub`。不要提交密钥、放入安装包、复制进便携版资料或上传到 CI。发布前确保保留该 Windows 用户的可恢复备份。只复制加密文件到另一台机器不能保证恢复。丢失签名密钥后，已安装的客户端需要手动安装包含新公钥的可信版本。
+
+在持有密钥的 Windows 电脑上执行以下命令。使用 MinGW 时可将 `cargo` 替换为 `.\scripts\cargo-windows.cmd`。Mac 先用上方脚本生成最终 ZIP，再在签名机上签署该 ZIP。验签可在任意开发平台执行，仅需要公钥和同目录下的签名文件。
+
+```powershell
+pwsh -File scripts/package-windows.ps1 -SignUpdates
+cargo run --locked -p cirroport --example sign_update -- sign target/dist/CirroPort-0.2.11-macos-arm64.zip
+cargo run --locked -p cirroport --example sign_update -- verify target/dist/CirroPort-0.2.11-windows-x64-setup.msi target/dist/CirroPort-0.2.11-windows-x64-portable.zip target/dist/CirroPort-0.2.11-macos-arm64.zip
+```
+
+为独立项目创建新渠道时，先改好更新端点，在独立的 Windows 用户下构建签名工具。将原公钥文件移出工作区后，运行已构建的 `sign_update init` 初始化新密钥，再重新构建应用。工具会拒绝覆盖现有公钥或使用不匹配的密钥签名。所有系统签名、公证、打包操作均应在生成 `.sig` 前完成。最终包、各自的 `.sig` 和 SHA-256 清单放在同一 Release，全部复核后再发布。Ed25519 不能替代系统发行签名或 Apple 公证。
+
 ## 下一步联调
 
 1. 使用专用测试账号和无敏感内容的样本验证百度容量、分享结果、各类文件预览和视频文件下载，再验证超过 100 项的排序与连续加载，检查切换账号后旧请求的处理。
-2. 用小文件及多层文件夹验证百度下载、暂停、重试和完成文件校验。验证大文件中途重启、已手动暂停、临时文件缺失和多账号并行恢复，再接入真实上传。
+2. 用小文件及多层文件夹验证百度下载、暂停、重试和完成文件校验。验证大文件中途重启、已手动暂停、临时文件缺失和多账号并行恢复。用专用的云端测试目录验证上传、同名策略和批量删除，仅删除本次创建的样本。
 3. 分别接入备份、离线和已有分享转存流程，再扩展其他网盘的真实适配器。接入前在 [README](../README.md) 中标明预览范围。

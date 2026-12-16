@@ -931,7 +931,6 @@ impl DeleteFilesResponse {
 #[derive(Debug, Deserialize)]
 pub struct DeleteFilesApiResponse {
     /// 错误码（0表示成功）
-    #[serde(default)]
     pub errno: i32,
 
     /// 错误信息

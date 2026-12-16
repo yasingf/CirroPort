@@ -5,6 +5,7 @@ use std::fs;
 #[derive(Serialize, Deserialize)]
 #[serde(default)]
 struct Preferences {
+    auto_update: bool,
     palette: i32,
     appearance: i32,
     material: i32,
@@ -21,6 +22,7 @@ struct Preferences {
 impl Default for Preferences {
     fn default() -> Self {
         Self {
+            auto_update: true,
             palette: 0,
             appearance: 2,
             material: 0,
@@ -58,6 +60,7 @@ fn file() -> PathBuf {
 fn apply(w: &Shell, p: Preferences) {
     let t = w.global::<CirroTheme>();
     let ui = w.global::<Ui>();
+    ui.set_auto_update(p.auto_update);
     t.set_appearance(p.appearance.clamp(0, 2));
     t.set_material(p.material.clamp(0, 1));
     t.set_palette_index(p.palette.clamp(0, 3));
@@ -110,6 +113,7 @@ pub fn save(w: &Shell) -> std::io::Result<()> {
     let ui = w.global::<Ui>();
     let t = w.global::<CirroTheme>();
     let prefs = Preferences {
+        auto_update: ui.get_auto_update(),
         palette: t.get_palette_index(),
         appearance: t.get_appearance(),
         material: t.get_material(),
@@ -166,6 +170,8 @@ mod tests {
         let mut prefs: Preferences =
             serde_json::from_str(r#"{"steps":[2,8,5,1],"palette":2,"path":"D:/Files"}"#).unwrap();
         assert_eq!(prefs.retention_days, 30);
+        assert!(prefs.auto_update);
+        prefs.auto_update = false;
         assert_eq!(prefs.steps, [2, 8, 5, 1]);
         prefs.retention_days = 45;
         prefs.ignore_rules = rules(" .git， *.tmp, .git, 备份 文件, , ");
@@ -173,6 +179,7 @@ mod tests {
         let saved: Preferences = serde_json::from_slice(&serialized).unwrap();
         assert_eq!(saved.ignore_rules, ".git, *.tmp, 备份 文件");
         assert_eq!(saved.retention_days, 45);
+        assert!(!saved.auto_update);
         assert_eq!(saved.palette, 2);
         assert_eq!(saved.path, "D:/Files");
         assert_eq!(clamp(4, 0), 1);

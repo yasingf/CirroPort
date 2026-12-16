@@ -16,9 +16,15 @@ pub(super) struct Account {
     pub drive: Arc<BaiduDrive>,
     pub shares: Vec<share::CreatedShare>,
     pub submission: Option<AbortHandle>,
+    pub upload_submission: Option<AbortHandle>,
 }
 
 impl Account {
+    #[cfg(test)]
+    pub(super) fn offline_fixture() -> Self {
+        Self::new(UserAuth::new(1001, "sample".into(), "offline".into())).unwrap()
+    }
+
     fn new(user: UserAuth) -> Option<Self> {
         let uid = user.uid;
         if uid == 0 {
@@ -45,6 +51,7 @@ impl Account {
             space,
             quota_job: None,
             submission: None,
+            upload_submission: None,
             quota_error: None,
             drive,
             shares: Vec::new(),
@@ -53,6 +60,9 @@ impl Account {
 }
 impl Drop for Account {
     fn drop(&mut self) {
+        if let Some(job) = self.upload_submission.take() {
+            job.abort();
+        }
         if let Some(job) = self.submission.take() {
             job.abort();
         }

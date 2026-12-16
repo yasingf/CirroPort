@@ -1,6 +1,9 @@
 //! Adapts one authenticated Baidu account.
 
 mod download;
+mod files;
+mod upload;
+pub use upload::{UploadOptions, UploadPlan};
 mod share;
 pub use download::{DownloadOptions, Report};
 
@@ -20,6 +23,7 @@ const PAGE_SIZE: u32 = 100;
 pub struct BaiduDrive {
     client: Arc<NetdiskClient>,
     queue: download::Queue,
+    uploads: tokio::sync::OnceCell<Arc<cirroport_engine::uploader::UploadManager>>,
 }
 
 impl BaiduDrive {
@@ -66,6 +70,7 @@ impl BaiduDrive {
         Self {
             client,
             queue: Default::default(),
+            uploads: Default::default(),
         }
     }
 }

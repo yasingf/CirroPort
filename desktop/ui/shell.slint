@@ -54,6 +54,7 @@ export component Shell inherits Window {
                     if T.mac { tools.focus-search(); } else { titlebar.focus-search(); } return accept;
                 }
                 if Ui.file-page && e.text == Key.Return { Ui.command("open-selected"); return accept; }
+                if Ui.file-page && Ui.count > 0 && (e.text == Key.Delete || (T.mac && e.modifiers.meta && e.text == Key.Backspace)) { Ui.command("delete"); return accept; }
             }
             return reject;
         }

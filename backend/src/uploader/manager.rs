@@ -120,6 +120,15 @@ pub struct UploadManager {
     /// 仅与账号生命周期绑定、运态不变，所以是个普通字段。
     /// 所有 UploadTask 创建点都应该链调 .with_owner_uid(self.owner_uid)。
     owner_uid: crate::auth::Uid,
+    // The desktop drops an account without stopping the Tokio runtime.
+    workers: CancellationToken,
+}
+
+impl Drop for UploadManager {
+    fn drop(&mut self) {
+        self.workers.cancel();
+        self.scheduler.stop();
+    }
 }
 
 impl UploadManager {
@@ -189,12 +198,16 @@ impl UploadManager {
 
         // 🔥 创建任务槽池（使用 max_concurrent_tasks 作为最大槽位数）
         let task_slot_pool = Arc::new(TaskSlotPool::new(max_concurrent_tasks));
+        let workers = CancellationToken::new();
 
         // 🔥 启动槽位清理后台任务（托管模式，JoinHandle 会被保存以便 shutdown 时取消）
         {
             let pool = task_slot_pool.clone();
+            let stop = workers.clone();
             tokio::spawn(async move {
-                pool.start_cleanup_task_managed().await;
+                pool.clone().start_cleanup_task_managed().await;
+                stop.cancelled().await;
+                pool.shutdown().await;
             });
         }
 
@@ -224,6 +237,7 @@ impl UploadManager {
             // 🔥 多账号归属（从 user_auth.uid 提取）——后续主创建/备份/恢复 3 个
             // UploadTask 路径都会链调 .with_owner_uid(self.owner_uid)。
             owner_uid: crate::auth::Uid::new(user_auth.uid),
+            workers,
         };
 
         // 🔥 设置槽位超时释放处理器
@@ -236,9 +250,13 @@ impl UploadManager {
         {
             let tasks_ref = tasks.clone();
             let counter = manager.active_count.clone();
+            let stop = manager.workers.clone();
             tokio::spawn(async move {
                 loop {
-                    tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+                    tokio::select! {
+                        _ = stop.cancelled() => break,
+                        _ = tokio::time::sleep(std::time::Duration::from_secs(60)) => (),
+                    }
                     let mut real = 0usize;
                     for entry in tasks_ref.iter() {
                         if let Ok(task) = entry.task.try_lock() {
@@ -4791,6 +4809,7 @@ impl UploadManager {
     ///
     /// 这确保了当活跃任务自然完成时，等待队列中的任务能被自动启动
     fn start_waiting_queue_monitor(&self) {
+        let stop = self.workers.clone();
         let waiting_queue = self.waiting_queue.clone();
         // scheduler 始终就绪
         let scheduler = self.scheduler.clone();
@@ -4820,7 +4839,10 @@ impl UploadManager {
             let mut interval = tokio::time::interval(tokio::time::Duration::from_secs(1));
 
             loop {
-                interval.tick().await;
+                tokio::select! {
+                    _ = stop.cancelled() => break,
+                    _ = interval.tick() => (),
+                }
 
                 // 检查是否有等待任务
                 let has_waiting = {

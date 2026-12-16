@@ -257,16 +257,21 @@ impl Controller {
     }
 
     pub(super) fn stop_downloads(&self, account: &session::Account, logout: bool) {
+        if let Some(job) = &account.upload_submission {
+            job.abort();
+        }
         if let Some(job) = &account.submission {
             job.abort();
         }
         // Finish the final WAL flush before dropping the runtime or reopening
         // this same account. Do not wait on an unresponsive network forever.
         self.io.block_on(async {
-            let _ = tokio::time::timeout(
-                std::time::Duration::from_secs(6),
-                account.drive.close_downloads(logout),
-            )
+            let _ = tokio::time::timeout(std::time::Duration::from_secs(6), async {
+                tokio::join!(
+                    account.drive.close_downloads(logout),
+                    account.drive.close_uploads()
+                );
+            })
             .await;
         });
     }
@@ -329,38 +334,72 @@ impl Controller {
         let Some(a) = accounts.get(self.active.get()) else {
             return;
         };
-        let preparing = a.submission.is_some();
-        ui.set_preparing(preparing);
-        let Some(manager) = a.drive.downloads() else {
+        ui.set_preparing(a.submission.is_some());
+        ui.set_upload_preparing(a.upload_submission.is_some());
+        let preparing = a.submission.is_some() || a.upload_submission.is_some();
+        let downloads = a.drive.downloads();
+        let uploads = a.drive.uploads();
+        if downloads.is_none() && uploads.is_none() {
             if preparing {
                 self.schedule_poll();
             }
             return;
-        };
+        }
         let work = self.io.spawn(async move {
-            let mut tasks = manager.session_rows(Progress::read).await;
+            let mut tasks = if let Some(manager) = downloads {
+                manager.session_rows(Progress::read).await
+            } else {
+                vec![]
+            };
             tasks.sort_by(|a, b| {
                 b.created_at
                     .cmp(&a.created_at)
                     .then_with(|| a.id.cmp(&b.id))
             });
-            tasks
+            let mut up = Vec::new();
+            if let Some(manager) = uploads {
+                manager
+                    .visit_tasks(|t| up.push(upload::Progress::read(t)))
+                    .await;
+            }
+            upload::Progress::sort(&mut up);
+            (tasks, up)
         });
         let weak = Rc::downgrade(self);
         slint::spawn_local(async move {
-            let Ok(tasks) = work.await else { return };
+            let Ok((tasks, up)) = work.await else { return };
             let Some(c) = weak.upgrade() else { return };
             if version != c.snapshot_id.get() || c.window.upgrade().is_none() {
                 return;
             }
-            let active = tasks.iter().any(|t| {
+            let mut active = tasks.iter().any(|t| {
                 matches!(
                     t.status,
                     TaskStatus::Pending | TaskStatus::Downloading | TaskStatus::Decrypting
                 )
             });
-            c.tasks
-                .replace(tasks.into_iter().map(Task::from_download).collect());
+            let mut rows = tasks
+                .into_iter()
+                .map(Task::from_download)
+                .collect::<Vec<_>>();
+            rows.extend(up.into_iter().map(upload::Progress::into_task));
+            active |= rows
+                .iter()
+                .any(|t| t.queue == 1 && matches!(t.job.state.as_str(), "waiting" | "upload"));
+            let completed = rows
+                .iter()
+                .filter(|t| t.queue == 1 && t.job.state == "done")
+                .count();
+            if completed
+                > c.tasks
+                    .borrow()
+                    .iter()
+                    .filter(|t| t.queue == 1 && t.job.state == "done")
+                    .count()
+            {
+                c.fetch_quota(true);
+            }
+            c.tasks.replace(rows);
             c.tasks_refresh();
             if preparing || active {
                 c.schedule_poll();

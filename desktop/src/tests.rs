@@ -62,6 +62,7 @@ fn headless_window_routes_navigation_and_clears_the_list_on_sign_out() {
             if !window.get_busy()
                 && !window.global::<Ui>().get_preview_busy()
                 && !window.global::<Ui>().get_read_busy()
+                && !window.global::<Ui>().get_file_busy()
             {
                 slint::quit_event_loop().unwrap();
             }
@@ -110,10 +111,12 @@ fn headless_window_routes_navigation_and_clears_the_list_on_sign_out() {
     ui.invoke_command("read-file".into());
     assert_eq!(ui.get_modal(), 0);
     assert!(ui.get_read_notice().is_empty());
-    for (action, modal) in [("download", 5), ("share", 6)] {
+    for (action, modal) in [("download", 5), ("share", 6), ("delete", 4)] {
         ui.invoke_command(action.into());
         assert_eq!(ui.get_modal(), modal);
+        let before = window.get_files().row_count();
         ui.invoke_command("escape".into());
+        assert_eq!(window.get_files().row_count(), before);
     }
     let rows = window.get_files().row_count();
     let first = window.get_files().row_data(0).unwrap().name;
@@ -301,9 +304,42 @@ fn headless_window_routes_navigation_and_clears_the_list_on_sign_out() {
     }
     std::fs::write(files.join("bad.png"), b"bad png").unwrap();
     ui.set_demo(false);
-    ui.set_page(3);
-    controller.select(Some(Arc::new(drives::Local(files.to_owned()))));
+    controller.local.replace(files.to_owned());
+    ui.invoke_navigate(3);
     slint::run_event_loop_until_quit().unwrap();
+    ui.invoke_select(0, false, false, false);
+    ui.invoke_command("delete".into());
+    assert_eq!(ui.get_modal(), 4);
+    assert_eq!(
+        ui.get_delete_names(),
+        window.get_files().row_data(0).unwrap().name
+    );
+    ui.invoke_navigate(0);
+    assert_eq!(ui.get_page(), 3);
+    ui.invoke_command("escape".into());
+    assert!(controller.deletion.borrow().is_none());
+    assert_eq!(std::fs::read_dir(files).unwrap().count(), 5);
+    ui.invoke_command("upload".into());
+    assert_eq!(ui.get_modal(), 0); // No account, no upload.
+    controller
+        .accounts
+        .borrow_mut()
+        .push(session::Account::offline_fixture());
+    controller.active.set(0);
+    ui.invoke_command("upload".into());
+    assert_eq!(ui.get_modal(), 8);
+    slint::run_event_loop_until_quit().unwrap();
+    assert!(ui.get_upload_summary().contains("1 个文件"));
+    assert_eq!(ui.get_upload_target(), "/");
+    assert_eq!(ui.get_upload_conflict(), 0);
+    ui.set_upload_target("/../".into());
+    ui.invoke_command("confirm-upload".into());
+    assert_eq!(ui.get_modal(), 8);
+    assert!(controller.accounts.borrow()[0].upload_submission.is_none());
+    ui.invoke_command("escape".into());
+    assert!(controller.upload.borrow().is_none());
+    controller.accounts.borrow_mut().clear();
+    ui.invoke_command("clear".into());
     let activate = |name: &str| {
         let i = window
             .get_files()

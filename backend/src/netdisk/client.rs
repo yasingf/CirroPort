@@ -2059,14 +2059,7 @@ impl NetdiskClient {
     /// # 返回
     /// 创建文件夹响应
     pub async fn create_folder(&self, remote_path: &str) -> Result<CreateFileResponse> {
-        // 获取 bdstoken（只获取一次锁，立即克隆并释放，避免死锁）
-        let bdstoken = {
-            let token_guard = self.bdstoken.lock().await;
-            match token_guard.as_ref() {
-                Some(token) if !token.is_empty() => token.clone(),
-                _ => return Err(anyhow::anyhow!("bdstoken 尚未获取，请尝试重新登录")),
-            }
-        };
+        let bdstoken = self.file_operation_token().await?;
 
         info!("创建文件夹: path={}", remote_path);
 
@@ -2084,8 +2077,6 @@ impl NetdiskClient {
             urlencoding::encode(&bdstoken),
         );
         info!("创建文件夹: 使用 bdstoken 参数");
-
-        debug!("创建文件夹 URL: {}", url);
 
         // 打印创建文件夹前的 Cookie Jar 状态
         self.debug_print_cookies("创建文件夹前");
@@ -3799,6 +3790,17 @@ impl NetdiskClient {
     // 分享链接相关 API
     // =====================================================
 
+    async fn file_operation_token(&self) -> Result<String> {
+        let cached = self.bdstoken.lock().await.clone();
+        if let Some(token) = cached.filter(|t| !t.is_empty()) {
+            return Ok(token);
+        }
+        self.refresh_web_token()
+            .await?
+            .filter(|t| !t.is_empty())
+            .context("缺少网盘会话，请重新登录")
+    }
+
     /// Refresh only the web-session data needed by quota and sharing.
     async fn refresh_web_token(&self) -> Result<Option<String>> {
         let response = self
@@ -4170,27 +4172,32 @@ impl NetdiskClient {
         &self,
         paths: &[String],
     ) -> Result<crate::netdisk::DeleteFilesResponse> {
+        self.delete_request(paths, true).await
+    }
+
+    /// Interactive deletion submits once. Partial failures need explicit user review.
+    pub async fn delete_selected(
+        &self,
+        paths: &[String],
+    ) -> Result<crate::netdisk::DeleteFilesResponse> {
+        self.delete_request(paths, false).await
+    }
+
+    async fn delete_request(
+        &self,
+        paths: &[String],
+        idempotent: bool,
+    ) -> Result<crate::netdisk::DeleteFilesResponse> {
         use crate::netdisk::DeleteFilesResponse;
 
         if paths.is_empty() {
             return Ok(DeleteFilesResponse::success(0));
         }
 
-        info!("删除网盘文件: paths={:?}", paths);
-
-        // 获取 bdstoken
-        let bdstoken = {
-            let token_guard = self.bdstoken.lock().await;
-            match token_guard.as_ref() {
-                Some(token) if !token.is_empty() => token.clone(),
-                _ => return Err(anyhow::anyhow!("bdstoken 尚未获取，无法删除文件")),
-            }
-        };
+        let bdstoken = self.file_operation_token().await?;
 
         // 构建 filelist JSON: ["/path1","/path2"]
         let filelist_json = serde_json::to_string(paths).context("序列化文件列表失败")?;
-
-        debug!("删除文件 filelist: {}", filelist_json);
 
         // 使用 Web API 删除文件（与网页端一致）
         let url = format!(
@@ -4229,7 +4236,7 @@ impl NetdiskClient {
         let status = response.status();
         let response_text = response.text().await.context("读取删除文件响应失败")?;
 
-        info!("删除文件响应: status={}, body={}", status, response_text);
+        anyhow::ensure!(status.is_success(), "删除请求状态异常");
 
         // 解析响应
         let api_response: crate::netdisk::DeleteFilesApiResponse =
@@ -4247,7 +4254,7 @@ impl NetdiskClient {
             };
 
             // errno 12: 文件不存在（可能已被删除），视为成功（幂等性）
-            if api_response.errno == 12 {
+            if idempotent && api_response.errno == 12 {
                 warn!("文件不存在（errno=12），视为删除成功");
                 Ok(DeleteFilesResponse::success(paths.len()))
             } else {

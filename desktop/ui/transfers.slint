@@ -34,13 +34,13 @@ export component Transfers inherits Rectangle {
     if !links: HorizontalLayout {
         x: 18px; width: parent.width - 36px; y: root.uploads ? 55px : 8px; height: 104px; spacing: 12px;
         Stat { wave: true; label: root.uploads ? "实时上行速率" : "实时下行速率";
-            value: root.uploads ? (Ui.demo && !Ui.paused ? "18.4 MB/s" : "0 B/s") : Ui.speed;
+            value: root.uploads ? (Ui.demo && !Ui.paused ? "18.4 MB/s" : Ui.upload-speed) : Ui.speed;
             footer: root.uploads ? "上传队列" : Ui.demo ? "32 并发分片" : "下载队列"; }
-        Stat { label: root.uploads ? "秒传校验命中" : "并发任务";
-            value: root.uploads ? (Ui.demo ? "64%" : "—") : (Ui.demo ? "2" : "" + Ui.running-downloads) + " / " + Ui.steps[0]; footer: Ui.username; }
-        Stat { label: root.uploads ? "冲突策略" : Ui.demo ? "今日完成" : "已完成";
-            value: root.uploads ? ["自动重命名","跳过","覆盖"][Ui.conflict] : Ui.demo ? "18.9 GB" : Ui.completed-size;
-            footer: root.uploads ? "同名文件" : Ui.demo ? "14 个文件" : Ui.completed-count + " 个文件"; }
+        Stat { label: root.uploads ? "正在上传" : "并发任务";
+            value: root.uploads ? (Ui.demo ? "1" : "" + Ui.uploading) : (Ui.demo ? "2" : "" + Ui.running-downloads) + " / " + Ui.steps[0]; footer: Ui.username; }
+        Stat { label: root.uploads ? "上传完成" : Ui.demo ? "今日完成" : "已完成";
+            value: root.uploads ? (Ui.demo ? "3 个文件" : Ui.uploaded + " 个文件") : Ui.demo ? "18.9 GB" : Ui.completed-size;
+            footer: root.uploads ? (Ui.upload-preparing ? "正在创建任务…" : "本次登录") : Ui.demo ? "14 个文件" : Ui.completed-count + " 个文件"; }
     }
     if links: Card {
         x: 18px; width: parent.width - 36px; y: 55px; height: 58px;
@@ -69,7 +69,7 @@ export component Transfers inherits Rectangle {
                 clicked => { Ui.job-action(item.row-id); } }
         }
     }
-    if Ui.jobs.length == 0: Label { horizontal-alignment: center; text: Ui.query != "" ? "没有匹配的任务" : root.uploads && Ui.queue == 2 ? "暂无分享链接" : Ui.preparing && !root.uploads ? "正在准备下载…" : "暂无任务"; color: T.secondary; }
+    if Ui.jobs.length == 0: Label { horizontal-alignment: center; text: Ui.query != "" ? "没有匹配的任务" : root.uploads && Ui.queue == 2 ? "暂无分享链接" : Ui.upload-preparing && root.uploads && !root.links ? "正在准备上传…" : Ui.preparing && !root.uploads ? "正在准备下载…" : "暂无任务"; color: T.secondary; }
 }
 export component Backups inherits Rectangle {
     VerticalLayout {

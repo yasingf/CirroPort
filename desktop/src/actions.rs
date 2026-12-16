@@ -30,7 +30,10 @@ impl Controller {
         ui.on_job_action(move |idx| c.task_action(idx));
         let c = self.clone();
         ui.on_choose_account(move |idx| {
-            if idx >= 0 && (idx as usize) < c.accounts.borrow().len() {
+            if c.window.unwrap().global::<Ui>().get_modal() == 0
+                && idx >= 0
+                && (idx as usize) < c.accounts.borrow().len()
+            {
                 c.active.set(idx as usize);
                 c.remember_accounts();
                 c.reset_tasks();
@@ -78,7 +81,12 @@ impl Controller {
     pub(super) fn navigate(self: &Rc<Self>, id: i32) {
         let w = self.window.unwrap();
         let ui = w.global::<Ui>();
-        if ui.get_locked() || ui.get_share_busy() || !(0..=10).contains(&id) {
+        if ui.get_locked()
+            || ui.get_share_busy()
+            || ui.get_file_busy()
+            || matches!(ui.get_modal(), 4 | 8 | 9)
+            || !(0..=10).contains(&id)
+        {
             return;
         }
         let page = if id >= 8 {
@@ -364,13 +372,31 @@ impl Controller {
         if ui.get_locked() && key != "unlock" {
             return;
         }
-        if ui.get_share_busy() {
+        if ui.get_share_busy() || (ui.get_file_busy() && ui.get_modal() == 4) {
             return;
+        }
+        match ui.get_modal() {
+            4 if !matches!(key, "escape" | "confirm-delete") => return,
+            8 if !matches!(
+                key,
+                "escape" | "confirm-upload" | "pick-upload" | "pick-upload-folder"
+            ) =>
+            {
+                return
+            }
+            9 if !matches!(key, "escape" | "get-update") => return,
+            _ => {}
         }
         if key == "escape" {
             if ui.get_overlay() != 0 {
                 ui.set_overlay(0);
             } else if ui.get_modal() != 0 {
+                self.deletion.take();
+                self.upload.take();
+                ui.set_file_busy(false);
+                if ui.get_modal() == 9 {
+                    self.cancel_update(&ui);
+                }
                 self.reader.stop(&window);
                 ui.set_modal(0);
                 ui.set_share_title("".into());
@@ -530,15 +556,23 @@ impl Controller {
                 }
             }
             "share" | "random-code" | "create-link" => self.share(key),
+            "delete" => self.ask_delete(),
+            "confirm-delete" => self.confirm_delete(),
+            "upload" if !ui.get_demo() => self.ask_upload(),
+            "pick-upload" | "pick-upload-folder" if ui.get_modal() == 8 => {
+                self.pick_upload(key == "pick-upload-folder")
+            }
+            "confirm-upload" if ui.get_modal() == 8 => self.confirm_upload(),
             "flyout" => ui.set_overlay(3),
             "login" | "cookie" | "qr" | "refresh-qr" | "auth-lock" | "unlock" | "lock"
             | "setup-lock" | "confirm-lock" | "logout" => self.auth_action(key),
             "about" => ui.set_overlay(5),
             "pause" | "clear-jobs" | "queue" | "scan" | "run-backup" | "new" | "new-download"
-            | "upload" | "encrypt" | "download" | "copy" | "offline" | "confirm" | "delete"
-            | "new-share" | "start-share" => self.transfer_action(key),
+            | "upload" | "encrypt" | "download" | "copy" | "offline" | "confirm" | "new-share"
+            | "start-share" => self.transfer_action(key),
             "toggle-backup" => ui.set_backup_enabled(!ui.get_backup_enabled()),
-            "update" => self.notify("当前为开发版，请通过仓库查看更新"),
+            "update" => self.check_update(true),
+            "get-update" if ui.get_modal() == 9 => self.get_update(),
             _ => self.notify("此操作尚未接入"),
         }
     }

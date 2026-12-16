@@ -93,7 +93,7 @@ fn reopen(w: &Shell) {
         native.focus_window();
     });
     let ui = w.global::<Ui>();
-    if !ui.get_locked() && !ui.get_login() {
+    if !ui.get_locked() && !ui.get_login() && ui.get_modal() == 0 {
         ui.set_overlay(3);
     }
 }

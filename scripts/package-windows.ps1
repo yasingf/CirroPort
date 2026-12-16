@@ -2,7 +2,8 @@
 [CmdletBinding()]
 param(
     [string]$WixBin = (Join-Path $PSScriptRoot '..\target\package-tools\wix'),
-    [switch]$SkipBuild
+    [switch]$SkipBuild,
+    [switch]$SignUpdates
 )
 
 $ErrorActionPreference = 'Stop'
@@ -18,6 +19,9 @@ try {
     $base = "CirroPort-$version-windows-x64"
     $zip = Join-Path $dist "$base-portable.zip"
     $msi = Join-Path $dist "$base-setup.msi"
+    if ($SignUpdates -or !$SkipBuild) {
+        $hostTriple = ((rustc -vV | Select-String '^host: ').Line -split ' ')[1]
+    }
     $encoder = [Text.UTF8Encoding]::new($true)
     $newline = [Environment]::NewLine
     $guide = Get-Content -LiteralPath desktop\packaging\guide.txt -Encoding utf8 -Raw
@@ -30,7 +34,6 @@ try {
         if (!$SkipBuild) {
             $buildArgs = @('build', '--release', '--locked', '-p', 'cirroport')
             if ($isPortable) { $buildArgs += @('--features', 'portable') }
-            $hostTriple = ((rustc -vV | Select-String '^host: ').Line -split ' ')[1]
             if ($hostTriple -eq 'x86_64-pc-windows-gnu') {
                 & .\scripts\cargo-windows.cmd @buildArgs
             } elseif ($hostTriple -eq 'x86_64-pc-windows-msvc') {
@@ -79,6 +82,8 @@ try {
             }
         } finally { $archive.Dispose() }
     } finally { $stream.Dispose() }
+    # Do not leave stale detached signatures next to rebuilt packages.
+    [IO.File]::Delete("$zip.sig")
     [IO.File]::Move("$zip.tmp", $zip, $true)
 
     # Show the full project license in the installer and install the original files.
@@ -88,8 +93,18 @@ try {
     & "$WixBin\candle.exe" -nologo "-dStage=$stage" "-dVersion=$number" -out "$stage\client.wixobj" desktop\packaging\windows.wxs
     if ($LASTEXITCODE -ne 0) { throw 'WiX compilation failed' }
     # ICE91 flags per-user file locations in machine-wide packages. This MSI is per-user only.
+    [IO.File]::Delete("$msi.sig")
     & "$WixBin\light.exe" -nologo -sice:ICE91 -ext "$WixBin\WixUIExtension.dll" -cultures:zh-cn -spdb -out $msi "$stage\client.wixobj"
     if ($LASTEXITCODE -ne 0) { throw 'MSI link failed' }
+    if ($SignUpdates) {
+        $signArgs = @('run', '--locked', '-p', 'cirroport', '--example', 'sign_update', '--', 'sign', $msi, $zip)
+        if ($hostTriple -eq 'x86_64-pc-windows-gnu') {
+            & .\scripts\cargo-windows.cmd @signArgs
+        } else {
+            cargo @signArgs
+        }
+        if ($LASTEXITCODE -ne 0) { throw 'Signing failed. Do not publish the unsigned packages.' }
+    }
     Get-FileHash -LiteralPath $msi, $zip -Algorithm SHA256
 } finally {
     Pop-Location

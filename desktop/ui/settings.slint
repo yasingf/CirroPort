@@ -187,13 +187,18 @@ export component Settings inherits Rectangle {
                 SwitchRow { y: 60px; label: "异常与分享失效消息提醒"; idx: 7; last: true; }
             }
             GroupTitle { y: 174px; text: "关于"; }
-            Card {y: 207px; height: 60px;
-                Setting { label: "CirroPort v" + Ui.version; last: true;
+            Card {y: 207px; height: 120px;
+                Setting { y: 0; label: "CirroPort v" + Ui.version;
                     HorizontalLayout {
                         x: parent.inset; width: parent.width - 2 * parent.inset; height: 31px;
                         alignment: end; spacing: 6px;
                         Pill { label: "许可信息"; action: "about"; }
-                        Pill { label: "检查更新"; action: "update"; }
+                        Pill { label: Ui.checking ? "检查中…" : Ui.update-version == "" ? "检查更新" : "查看更新"; action: "update"; enabled: !Ui.checking; }
+                    }
+                }
+                Setting { y: 60px; label: "启动时自动检查更新"; last: true;
+                    GlassSwitch { x: parent.width - self.width - parent.inset;
+                        checked: Ui.auto-update; toggled => { Ui.auto-update = !Ui.auto-update; }
                     }
                 }
             }

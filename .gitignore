@@ -27,6 +27,7 @@
 *.db-shm
 *.db-wal
 session.json
+*.dpapi
 
 # 日志
 logs/

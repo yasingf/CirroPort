@@ -165,6 +165,7 @@ impl Controller {
         );
         self.tasks_refresh();
         ui.set_preparing(false);
+        ui.set_upload_preparing(false);
         if !demo {
             self.poll_downloads();
         }
@@ -190,6 +191,7 @@ impl Controller {
         let mut active = false;
         let mut speed = false;
         let mut bps = 0u64;
+        let (mut uploading, mut uploaded, mut up_bps) = (0, 0, 0u64);
         let mut completed = 0;
         let mut total = 0u64;
         let mut concurrent = 0;
@@ -221,7 +223,15 @@ impl Controller {
                 counts[0] += 1;
             }
             if t.queue == 1 {
-                counts[1] += 1;
+                if t.job.state == "done" {
+                    uploaded += 1;
+                } else {
+                    counts[1] += 1;
+                }
+                if t.job.state == "upload" {
+                    uploading += 1;
+                    up_bps = up_bps.saturating_add(t.speed);
+                }
             }
             if t.queue == queue && matches!(ui.get_page(), 4 | 5) {
                 active |= running;
@@ -255,6 +265,9 @@ impl Controller {
             }
         }
         ui.set_download_count(count(counts[0]));
+        ui.set_upload_speed(format!("{}/s", drives::size(up_bps)).into());
+        ui.set_uploading(uploading);
+        ui.set_uploaded(uploaded);
         ui.set_upload_count(count(counts[1]));
         ui.set_speed(if speed && ui.get_demo() {
             "42.6 MB/s".into()
@@ -287,6 +300,17 @@ impl Controller {
         if !ui.get_demo() {
             let tasks = self.tasks.borrow();
             if let Some(t) = tasks.get(i as usize) {
+                if self.queue() != t.queue {
+                    return;
+                }
+                if t.queue == 1 {
+                    self.control_uploads(
+                        Some(t.id.clone()),
+                        matches!(t.job.state.as_str(), "paused" | "failed"),
+                        false,
+                    );
+                    return;
+                }
                 self.control_downloads(
                     Some(t.id.clone()),
                     matches!(t.job.state.as_str(), "paused" | "failed"),
@@ -317,6 +341,9 @@ impl Controller {
         let demo = ui.get_demo();
         match key {
             "queue" => self.tasks_refresh(),
+            "pause" | "clear-jobs" if !demo && self.queue() == 1 => {
+                self.control_uploads(None, ui.get_paused(), key == "clear-jobs")
+            }
             "pause" | "clear-jobs" if !demo && self.queue() == 0 => {
                 self.control_downloads(None, ui.get_paused(), key == "clear-jobs")
             }
@@ -360,12 +387,11 @@ impl Controller {
                 ui.set_download_conflict(ui.get_conflict());
                 ui.set_modal(5);
             }
-            "new" | "offline" | "new-share" | "delete" => {
+            "new" | "offline" | "new-share" => {
                 let (modal, title) = match key {
                     "new" => (1, "新建文件夹"),
                     "offline" => (2, "新建离线任务"),
                     "new-share" => (3, "转存分享"),
-                    "delete" => (4, "移除所选示例项？"),
                     _ => unreachable!(),
                 };
                 if !demo && (modal != 1 || !ui.get_connected()) {
@@ -384,7 +410,7 @@ impl Controller {
             "confirm" => {
                 let mode = ui.get_modal();
                 let value = ui.get_field().trim().to_owned();
-                if mode != 4 && value.is_empty() {
+                if value.is_empty() {
                     self.notify("请填写内容");
                     return;
                 }
@@ -416,11 +442,6 @@ impl Controller {
                             tag: -1,
                             ..Default::default()
                         });
-                    }
-                    4 => {
-                        let kept = self.rows.iter().filter(|r| !r.selected).collect::<Vec<_>>();
-                        self.rows.set_vec(kept);
-                        self.command("clear");
                     }
                     2 | 3 => {
                         let q = mode;

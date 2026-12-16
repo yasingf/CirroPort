@@ -760,7 +760,7 @@ dependencies = [
 
 [[package]]
 name = "cirroport"
-version = "0.2.10"
+version = "0.2.11"
 dependencies = [
  "base64 0.21.7",
  "cc",
@@ -773,8 +773,11 @@ dependencies = [
  "image 0.25.10",
  "rand 0.8.5",
  "raw-window-handle",
+ "reqwest",
  "rfd",
+ "ring",
  "roxmltree",
+ "semver",
  "serde",
  "serde_json",
  "slint",
@@ -791,7 +794,7 @@ dependencies = [
 
 [[package]]
 name = "cirroport-baidu"
-version = "0.2.10"
+version = "0.2.11"
 dependencies = [
  "cirroport-core",
  "cirroport-engine",
@@ -801,7 +804,7 @@ dependencies = [
 
 [[package]]
 name = "cirroport-core"
-version = "0.2.10"
+version = "0.2.11"
 dependencies = [
  "tokio",
 ]
